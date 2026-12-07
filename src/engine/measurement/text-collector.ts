@@ -37,6 +37,11 @@ export interface TextMeasurementRequest {
   readonly maxWidth: Pixels;
   readonly lineHeight: Pixels;
   readonly whiteSpace: 'normal' | 'pre-wrap';
+  /**
+   * False while the node is still streaming (its text will change).
+   * Unstable text is kept out of the shared LRU cache. Defaults to true.
+   */
+  readonly stable?: boolean;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────
@@ -116,6 +121,7 @@ function collectFromNode(
       if (text.trim() !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: node.props.font,
           maxWidth: measureWidth,
@@ -131,6 +137,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: resolveHeadingFont(node, theme),
           maxWidth: measureWidth,
@@ -149,6 +156,7 @@ function collectFromNode(
         const codeMaxWidth = px(Math.max(0, maxWidth - lineNumberGutter));
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: node.props.font,
           maxWidth: codeMaxWidth,
@@ -165,6 +173,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: node.props.font,
           maxWidth: measureWidth,
@@ -183,6 +192,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: theme.fonts.body,
           maxWidth: measureWidth,
@@ -201,6 +211,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: node.props.font,
           maxWidth,
@@ -217,6 +228,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: theme.fonts.caption,
           maxWidth,
@@ -253,6 +265,7 @@ function collectFromNode(
       if (syntheticText.length > 0) {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text: syntheticText,
           font: METRIC_VALUE_FONT,
           maxWidth,

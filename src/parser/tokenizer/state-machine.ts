@@ -47,6 +47,10 @@ type MachineState =
       readonly startOffset: number;
       readonly tagName: SpatialTagName;
       attrBuf: string;
+      /** Open quote character while inside a quoted value, else null. */
+      quote: '"' | "'" | null;
+      /** Nesting depth of `{...}` expression values. */
+      braceDepth: number;
     }
   | { readonly mode: 'tag-close-name'; readonly startOffset: number; nameBuf: string }
   | {
@@ -119,6 +123,8 @@ export function createTokenizer(): Tokenizer {
    */
   function process(tokens: SpatialToken[]): void {
     while (!buffer.isEmpty()) {
+      const offsetBefore = buffer.offset;
+      const stateBefore = state;
       switch (state.mode) {
         case 'text':
           processText(tokens);
@@ -142,6 +148,10 @@ export function createTokenizer(): Tokenizer {
           processRawText(tokens);
           break;
       }
+      // A processor that neither consumed input nor changed state is
+      // waiting for more input (e.g. a chunk ending in `/` inside a tag,
+      // or a partial `</CodeBlock>`). Stop instead of spinning forever.
+      if (buffer.offset === offsetBefore && state === stateBefore) break;
     }
   }
 
@@ -300,6 +310,8 @@ export function createTokenizer(): Tokenizer {
           startOffset: state.startOffset,
           tagName: name,
           attrBuf: '',
+          quote: null,
+          braceDepth: 0,
         };
         return;
       }
@@ -315,50 +327,52 @@ export function createTokenizer(): Tokenizer {
   /**
    * TAG-ATTRS state: accumulate attribute text until `>` or `/>`.
    *
-   * We need to be careful about `>` inside attribute values:
-   *   <Tag attr="val > ue">  — the `>` is inside quotes
-   *   <Tag attr={val > ue}>  — the `>` is inside braces
+   * `>` and `/>` only end the tag when we are outside every value:
+   *   <Tag attr="val > ue">   — inside double quotes
+   *   <Tag attr='a/>b'>       — inside single quotes
+   *   <Tag data={[{"x":1}]}>  — inside (possibly nested) braces
    *
-   * We track quoting/bracing state to avoid premature tag closure.
+   * Quote/brace state is tracked incrementally as characters are consumed,
+   * so scanning stays O(n) even when a tag arrives one character at a time.
    */
   function processTagAttrs(tokens: SpatialToken[]): void {
     if (state.mode !== 'tag-attrs') return;
 
     while (!buffer.isEmpty()) {
       const ch = buffer.peek();
+      const outsideValue = state.quote === null && state.braceDepth === 0;
 
-      // Check for self-closing: />
-      if (ch === '/') {
-        if (buffer.length >= 2) {
-          const next = buffer.peek(2);
-          if (next === '/>') {
-            buffer.consume(2);
-            const attrs = parseAttributes(state.attrBuf);
-            tokens.push(makeTagOpen(state.tagName, attrs, true, state.startOffset));
-            state = { mode: 'text' };
-            return;
-          }
-        } else {
-          // Only `/` left in buffer — need more input to decide
+      if (outsideValue && ch === '/') {
+        if (buffer.length < 2) return; // need one more char to decide
+        if (buffer.peek(2) === '/>') {
+          buffer.consume(2);
+          tokens.push(makeTagOpen(state.tagName, parseAttributes(state.attrBuf), true, state.startOffset));
+          state = { mode: 'text' };
           return;
         }
       }
 
-      // Check for tag close: >
-      // But only if we're not inside a quoted string or braced expression
-      if (ch === '>' && !isInsideValue(state.attrBuf)) {
+      if (outsideValue && ch === '>') {
         buffer.consume(1);
-        const attrs = parseAttributes(state.attrBuf);
-        tokens.push(makeTagOpen(state.tagName, attrs, false, state.startOffset));
-        if (state.tagName === 'CodeBlock') {
-          state = { mode: 'raw-text', untilTag: '</CodeBlock>' };
-        } else {
-          state = { mode: 'text' };
-        }
+        const tagName = state.tagName;
+        tokens.push(makeTagOpen(tagName, parseAttributes(state.attrBuf), false, state.startOffset));
+        state = tagName === 'CodeBlock'
+          ? { mode: 'raw-text', untilTag: '</CodeBlock>' }
+          : { mode: 'text' };
         return;
       }
 
-      // Accumulate attribute character
+      // Track value state for the character we are about to consume.
+      if (state.quote !== null) {
+        if (ch === state.quote) state.quote = null;
+      } else if (ch === '"' || ch === "'") {
+        state.quote = ch;
+      } else if (ch === '{') {
+        state.braceDepth++;
+      } else if (ch === '}' && state.braceDepth > 0) {
+        state.braceDepth--;
+      }
+
       state.attrBuf += buffer.consume(1);
     }
 
@@ -417,6 +431,12 @@ export function createTokenizer(): Tokenizer {
         continue;
       }
 
+      // Allow whitespace between a complete name and `>`: `</Slide >`
+      if (isWhitespace(ch) && isValidTagName(state.nameBuf)) {
+        buffer.consume(1);
+        continue;
+      }
+
       // Non-alpha, non-`>` character — not a valid close tag
       bailToText('</' + state.nameBuf, state.startOffset);
       return;
@@ -451,6 +471,8 @@ export function createTokenizer(): Tokenizer {
       startOffset: state.startOffset,
       tagName: state.tagName,
       attrBuf: state.attrBuf + '/',
+      quote: null,
+      braceDepth: 0,
     };
   }
 
@@ -594,6 +616,12 @@ export function createTokenizer(): Tokenizer {
       const tokens: SpatialToken[] = [];
       buffer.append(text);
       process(tokens);
+      // Emit committed text now instead of waiting for a newline or tag,
+      // so streamed prose appears as it arrives. Text accumulated in these
+      // modes can never become part of a tag, so this is always safe.
+      if (state.mode === 'text' || state.mode === 'raw-text') {
+        emitText(tokens);
+      }
       return tokens;
     },
 
@@ -666,32 +694,6 @@ function isAlpha(ch: string): boolean {
 }
 
 function isWhitespace(ch: string): boolean {
-  return ch === ' ' || ch === '\t' || ch === '\r';
-}
-
-/**
- * Determines whether we are currently inside an unclosed quoted string
- * or braced expression within the attribute buffer. This prevents
- * a `>` inside a value from being treated as the end of the tag.
- *
- * Tracks state by scanning the buffer from the start.
- * For typical attribute strings (< 200 chars), this is negligible cost.
- */
-function isInsideValue(attrBuf: string): boolean {
-  let inDoubleQuote = false;
-  let braceDepth = 0;
-
-  for (let i = 0; i < attrBuf.length; i++) {
-    const ch = attrBuf[i];
-
-    if (ch === '"' && braceDepth === 0) {
-      inDoubleQuote = !inDoubleQuote;
-    } else if (ch === '{' && !inDoubleQuote) {
-      braceDepth++;
-    } else if (ch === '}' && !inDoubleQuote && braceDepth > 0) {
-      braceDepth--;
-    }
-  }
-
-  return inDoubleQuote || braceDepth > 0;
+  // `\n` counts: LLMs often put attributes on their own lines.
+  return ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n';
 }

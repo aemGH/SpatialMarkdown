@@ -52,6 +52,14 @@ export function createASTBuilder(): ASTBuilder {
   const rootChildren: SpatialNode[] = [];
   const openStack: SpatialNode[] = [];
 
+  /**
+   * Whitespace seen while no text-bearing node is open. It only becomes
+   * content if more text follows before the next tag; otherwise it was
+   * just indentation between elements. Holding it (rather than dropping it
+   * or creating a node) keeps the result independent of chunk boundaries.
+   */
+  let pendingWhitespace = '';
+
   // ─── Helpers ─────────────────────────────────────────────────────
 
   function currentTop(): SpatialNode | undefined {
@@ -259,6 +267,17 @@ export function createASTBuilder(): ASTBuilder {
       return;
     }
 
+    // Whitespace between block elements (indentation, blank lines) is not
+    // content on its own; hold it until we know whether text follows.
+    if (top === undefined || !hasTextBuffer(top)) {
+      if (text.trim().length === 0) {
+        pendingWhitespace += text;
+        return;
+      }
+      text = pendingWhitespace + text;
+      pendingWhitespace = '';
+    }
+
     if (top !== undefined && isContainerKind(top.kind)) {
       // Inside a container but no text-bearing node is open — auto-create Text
       deltas.push(...autoCreateTextNode(text, offset));
@@ -303,6 +322,7 @@ export function createASTBuilder(): ASTBuilder {
       const deltas: ASTDelta[] = [];
 
       for (const token of tokens) {
+        if (token.kind !== 'text' && token.kind !== 'newline') pendingWhitespace = '';
         switch (token.kind) {
           case 'tag-open':
             processTagOpen(token.tag, token.attributes, token.selfClosing, token.offset, deltas);

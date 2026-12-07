@@ -17,7 +17,7 @@
  * pipeline.feed('<Slide><Heading level={1}>Hello World</Heading></Slide>');
  *
  * // Or connect to an LLM stream:
- * pipeline.feedStream(llmResponseStream);
+ * await pipeline.feedStream(response.body!); // calls end() when done
  *
  * // Update viewport on resize:
  * pipeline.resize(window.innerWidth, window.innerHeight);
@@ -31,8 +31,8 @@
 export * from './types/index';
 
 // Config
-export { defaultConfig, mergeConfig } from './config';
-export type { EngineConfig } from './config';
+export { defaultConfig, mergeConfig, defaultImageSrcResolver } from './config';
+export type { EngineConfig, ImageSrcResolver } from './config';
 
 // Pipeline (public API)
 export { createPipeline } from './pipeline';

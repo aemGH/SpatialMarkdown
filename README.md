@@ -1,8 +1,8 @@
 # @spatial-markdown/engine
 
 **A high-performance layout engine for LLM streaming output.**
-Render structured, pixel-perfect documents in real time at 60fps with zero
-layout shift — as tokens arrive, one character at a time.
+Render structured, pixel-perfect documents in real time at 60fps — as
+tokens arrive, one character at a time, with no DOM reflow.
 
 ```
 LLM stream → Spatial Markdown → Pretext-measured geometry → Canvas / SVG / React
@@ -24,8 +24,10 @@ computes layout *again*, and everything jumps. On canvas, in real time, at
 This engine reads LLM tokens, measures every glyph *off-DOM* via pretext,
 calculates absolute geometry in pure TypeScript, and emits renderer-agnostic
 draw commands. The browser never computes layout because the browser was
-never asked to. Result: **incremental LLM output that never shifts a pixel
-already on screen.**
+never asked to. Result: **incremental LLM output without reflow.** In a
+vertical flow, content already on screen stays put as new content streams
+in below it. Rows that are still filling (grids, columns, tables, charts)
+do re-flow as their children arrive.
 
 ## Quickstart
 
@@ -53,22 +55,34 @@ pipeline.feed(`
     </AutoGrid>
   </Slide>
 `);
-pipeline.flush();
+pipeline.end(); // input complete: close open tags, lay out now
 ```
 
-## Live demos
+### Streaming from an LLM
+
+```ts
+const response = await fetch('/api/chat', { method: 'POST', body, signal });
+await pipeline.feedStream(response.body!, { signal }); // bytes or strings
+// feedStream calls end() for you when the stream finishes
+```
+
+Or push chunks yourself: call `pipeline.feed(chunk)` per chunk and
+`pipeline.end()` once the response is done.
+
+| Method | Use it for |
+|---|---|
+| `feed(text)` | Append a chunk. Layout runs on the next animation frame. |
+| `flush()` | Run the pending layout pass synchronously (tests, SSR). Does **not** end the input. |
+| `end()` | The input is complete: emit any partial tag as text, close every open element, lay out. |
+| `feedStream(stream, { signal })` | Consume a `ReadableStream` of strings or UTF-8 bytes; resolves when done, then calls `end()`. |
+| `resize(w, h)` | Re-lay out the existing document at a new viewport size. Never re-feed the text. |
+
+## Live demo
 
 ```bash
 # Preset gallery (pick from 5 canned documents; see streaming simulation)
 npm run demo
-
-# Gemini-powered live chat → canvas (bring your own API key)
-npm run gemini
 ```
-
-The Gemini demo pipes `streamGenerateContent` token-by-token into the
-engine and renders to canvas in real time. Great for feeling what a
-"website-as-a-response" actually looks like.
 
 ## Architecture (30-second version)
 
@@ -99,7 +113,7 @@ function Demo() {
   const { commands, pipeline } = useSpatialPipeline();
   useEffect(() => {
     pipeline?.feed('<Slide><Heading level={1}>Hi</Heading></Slide>');
-    pipeline?.flush();
+    pipeline?.end();
   }, [pipeline]);
   return <SpatialView commands={commands} width={800} height={600} />;
 }
@@ -110,6 +124,9 @@ function Demo() {
 **Layout containers:** `<Slide>`, `<Stack>`, `<Columns>`, `<AutoGrid>`, `<Canvas>`
 **Content components:** `<MetricCard>`, `<DataTable>`, `<Chart>`, `<CodeBlock>`, `<Quote>`, `<Callout>`
 **Primitives:** `<Heading>`, `<Text>`, `<Divider>`, `<Spacer>`, `<Image>`
+
+Attributes may be written `key="v"`, `key='v'`, `key={expr}` (braces may
+nest), `key=bare`, or just `key` (boolean true), and may span lines.
 
 Closed taxonomy — no custom tags, no extensibility by design. The narrow
 vocabulary is what lets LLMs produce structurally-valid output and lets
@@ -127,10 +144,27 @@ the engine guarantee zero layout shift.
 
 Run `npm run test:bench` to reproduce on your machine.
 
+## Security
+
+The engine renders model output, so treat it as untrusted input:
+
+- **Images.** `<Image src>` URLs come from the model. A prompt-injected
+  image URL can make the viewer's browser leak data to another server.
+  By default only `https:`, `http:`, relative and `data:image/` URLs are
+  loaded. Restrict further with `createPipeline({ resolveImageSrc })`:
+  return a (possibly rewritten) URL, or `null` to drop the image.
+- **Theme extraction.** `extractThemeFromURL()` fetches the site directly
+  from the browser, so it only works for sites that allow cross-origin
+  requests. For other sites, pass `proxyUrl` pointing at a CORS proxy you
+  run yourself, or use `extractThemeFromHTML()` with the page source.
+  No third-party service is ever contacted.
+- **SVG string mode** escapes all text and attribute values.
+
 ## Status & scope
 
-**v0.1 — ready for internal tools and demos.** 173 tests pass. Typecheck
-clean in strict mode. Canvas and SVG renderers ship; React renderer ships.
+**v0.1 — ready for internal tools and demos.** Typecheck clean in strict
+mode; lint clean; the test suite includes chunk-invariance tests (the same
+document must result however the input is split). Canvas and SVG renderers ship; React renderer ships.
 Build produces ESM + CJS + `.d.ts` for all subpaths.
 
 **Not yet production-ready for public clients:**
@@ -151,9 +185,8 @@ Build produces ESM + CJS + `.d.ts` for all subpaths.
 ```
 npm run dev           # library dev mode (Vite)
 npm run demo          # preset gallery demo
-npm run gemini        # Gemini live chat demo
 npm run build         # ESM + CJS + .d.ts to dist/
-npm test              # 173 unit + integration tests
+npm test              # unit + integration tests
 npm run test:bench    # performance benchmarks
 npm run test:coverage # v8 coverage (80% thresholds)
 npm run typecheck     # strict tsc --noEmit

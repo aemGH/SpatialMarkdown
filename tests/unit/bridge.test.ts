@@ -9,9 +9,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { createBackpressureController } from '../../src/bridge/buffer/backpressure';
-import type { BackpressureController } from '../../src/bridge/buffer/backpressure';
 import { deserializeUpstream, serializeDownstream, validateProtocolVersion } from '../../src/bridge/streaming/stream-protocol';
-import type { DownstreamMessage, UpstreamMessage } from '../../src/types/stream';
+import type { DownstreamMessage } from '../../src/types/stream';
 import { PROTOCOL_VERSION } from '../../src/types/stream';
 
 // ─── Backpressure Controller ───────────────────────────────────────────

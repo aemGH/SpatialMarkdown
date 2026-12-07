@@ -65,7 +65,7 @@ export function createRingBuffer<T>(capacity: number): RingBuffer<T> {
   // Pre-allocate a fixed-length array. Slots are typed as T | undefined
   // internally but we only expose T through the public API after
   // checking emptiness.
-  const slots: Array<T | undefined> = new Array<T | undefined>(capacity).fill(undefined);
+  const slots: Array<T | undefined> = Array.from<T | undefined>({ length: capacity });
 
   let head = 0;   // Index of the next item to read
   let tail = 0;   // Index of the next slot to write

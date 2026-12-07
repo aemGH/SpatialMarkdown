@@ -1,6 +1,12 @@
 # Spatial Markdown Engine — Architecture Specification
 
-> **Status:** Accepted (pipeline & module architecture authoritative)  
+> **Note:** this is the original design document. Parts of it describe plans
+> that were changed or not built (for example the 64KB stream buffer and
+> backpressure signalling, and the auto-paragraph pass in the default
+> pipeline). For the current public API and behaviour, the README and the
+> source in `src/` are authoritative.
+
+> **Status:** Original design (see the note above for what changed)  
 > **Author:** @software-architect (Layer A — Layout & Geometry)  
 > **Version:** 1.0.0  
 > **Date:** 2026-04-14  

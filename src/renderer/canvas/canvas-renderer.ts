@@ -51,6 +51,8 @@ interface ImageCache {
 function createImageCache(): ImageCache {
   const cache = new Map<string, HTMLImageElement>();
   const pending = new Set<string>();
+  /** URLs that failed to load. Not retried until clear(). */
+  const failed = new Set<string>();
 
   return {
     get(src: string): HTMLImageElement | undefined {
@@ -65,8 +67,8 @@ function createImageCache(): ImageCache {
         return;
       }
 
-      // Already loading
-      if (pending.has(src)) {
+      // Already loading, or known to be broken
+      if (pending.has(src) || failed.has(src)) {
         return;
       }
 
@@ -80,6 +82,7 @@ function createImageCache(): ImageCache {
       };
       img.onerror = () => {
         pending.delete(src);
+        failed.add(src);
       };
       img.src = src;
     },
@@ -87,6 +90,7 @@ function createImageCache(): ImageCache {
     clear(): void {
       cache.clear();
       pending.clear();
+      failed.clear();
     },
   };
 }
@@ -213,9 +217,10 @@ function executeDrawImage(
     return;
   }
 
-  // Start async load; redraw when complete
-  imageCache.load(cmd.src, (img) => {
-    ctx.drawImage(img, cmd.x, cmd.y, cmd.width, cmd.height);
+  // Start async load and redraw the frame when it completes. Don't draw
+  // from the callback: by then the context's clip/transform state belongs
+  // to some other point in the frame (or no frame at all).
+  imageCache.load(cmd.src, () => {
     requestRedraw();
   });
 }

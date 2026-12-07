@@ -172,6 +172,8 @@ describe('Command Builder', () => {
       // Code blocks should have clip-rect (from walkBox) — may have 2: one from
       // getBackgroundColor-induced clipChildren=true and one from emitCodeBlockCommands
       expect(clips.length).toBeGreaterThanOrEqual(1);
+      // Every clip must be balanced by a restore, or later draws stay clipped
+      expect(restores.length).toBe(clips.length);
     });
 
     it('should produce clip-rect for slides', () => {

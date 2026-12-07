@@ -281,7 +281,7 @@ async function streamExample(example: Example): Promise<void> {
     await new Promise(r => setTimeout(r, delay));
   }
   
-  pipeline!.flush();
+  pipeline!.end();
   isStreaming = false;
   streamStatus.classList.remove('active');
   btnStream.disabled = false;
@@ -323,7 +323,7 @@ function renderInstant(example: Example): void {
   activeExampleName.textContent = example.title;
   resetPipeline();
   pipeline!.feed(example.content);
-  pipeline!.flush();
+  pipeline!.end();
   statChars.textContent = String(example.content.length);
   if (showingRaw) updateRawView(example.content);
 }
@@ -413,7 +413,7 @@ function setupUI(): void {
         
         if (currentExample) {
           pipeline!.feed(currentExample.content);
-          pipeline!.flush();
+          pipeline!.end();
         }
         
         canvasDims.textContent = `${canvasW} × ${currentH}`;

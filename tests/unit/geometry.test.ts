@@ -11,9 +11,9 @@ import { createGeometryCalculator } from '../../src/engine/geometry/calculator';
 import { createConstraintSolver } from '../../src/engine/constraints/solver';
 import { createASTBuilder } from '../../src/parser/ast/builder';
 import { createTokenizer } from '../../src/parser/tokenizer/state-machine';
-import { px, nodeId } from '../../src/types/primitives';
+import { px } from '../../src/types/primitives';
 import { defaultTheme } from '../../src/types/theme';
-import type { LayoutConstraint, MeasurementResult, LayoutBox } from '../../src/types/layout';
+import type { MeasurementResult, LayoutBox } from '../../src/types/layout';
 import type { NodeId } from '../../src/types/primitives';
 import type { SpatialNode } from '../../src/types/ast';
 

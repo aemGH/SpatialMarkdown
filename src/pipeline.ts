@@ -53,12 +53,9 @@ import type { GeometryCalculator } from './engine/geometry/index';
 // Renderer layer
 import { buildRenderCommands } from './renderer/command-builder';
 
-// Bridge layer (backpressure)
-import { createRingBuffer } from './bridge/buffer/ring-buffer';
-import type { RingBuffer } from './bridge/buffer/ring-buffer';
-import { createBackpressureController } from './bridge/buffer/backpressure';
-import type { BackpressureController } from './bridge/buffer/backpressure';
-import type { StreamToken } from './types/stream';
+import { createFontLoader } from './engine/measurement/index';
+import type { FontLoader } from './engine/measurement/index';
+import type { FontDescriptor } from './types/primitives';
 
 // Scheduler
 import { createFrameScheduler } from './scheduler';
@@ -85,12 +82,30 @@ export interface SpatialPipeline {
   readonly feed: (text: string) => void;
 
   /**
-   * Connect to a ReadableStream of text chunks (e.g., from an LLM).
-   * Each chunk is fed through `feed()` as it arrives. The stream is
-   * consumed asynchronously and cannot be cancelled from here —
-   * cancel the stream externally if needed.
+   * Consume a ReadableStream of text (e.g., an LLM response). Chunks may be
+   * strings or UTF-8 bytes (a `fetch()` body works directly). Each chunk is
+   * passed to `feed()`, and `end()` is called when the stream finishes.
+   *
+   * Reading is pull-based: the next chunk is requested only after the
+   * previous one has been tokenized, so a fast producer is naturally
+   * throttled by the stream's own backpressure.
+   *
+   * @returns A promise that resolves when the stream is fully consumed
+   *          (or the pipeline is destroyed) and rejects if the stream errors.
+   *          Pass an AbortSignal to stop reading early.
    */
-  readonly feedStream: (stream: ReadableStream<string>) => void;
+  readonly feedStream: (
+    stream: ReadableStream<string | Uint8Array>,
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<void>;
+
+  /**
+   * Mark the input as complete: any partial tag still buffered is emitted
+   * as text, every open element is closed, and a final layout pass runs
+   * synchronously. Call once, when the LLM response has finished.
+   * Further `feed()` calls start new top-level content.
+   */
+  readonly end: () => void;
 
   /**
    * Subscribe to render command output. The callback fires once per
@@ -117,6 +132,8 @@ export interface SpatialPipeline {
    * Synchronously execute any pending layout pass. Useful for tests,
    * demos, and SSR where you need the render output immediately
    * without waiting for requestAnimationFrame.
+   *
+   * Safe to call mid-stream: it does NOT end the input. Use `end()` for that.
    */
   readonly flush: () => void;
 
@@ -144,6 +161,10 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
   const constraintSolver: ConstraintSolver = createConstraintSolver();
   const geometryCalc: GeometryCalculator = createGeometryCalculator();
   const scheduler: FrameScheduler = createFrameScheduler();
+  const fontLoader: FontLoader = createFontLoader();
+
+  /** Set when a web font finished loading since the last layout pass. */
+  let fontsChanged = false;
 
   // ── Mutable pipeline state ─────────────────────────────────────
 
@@ -164,28 +185,6 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
    * of a full solve().
    */
   let previousConstraints: Map<NodeId, LayoutConstraint> | null = null;
-
-  // ── Backpressure ──────────────────────────────────────────────
-
-  /**
-   * Stream token buffer with hysteresis-based backpressure.
-   * When the buffer fills past the high watermark, the backpressure
-   * controller signals pause to the upstream producer.
-   */
-  const STREAM_BUFFER_CAPACITY = 256;
-  const streamBuffer: RingBuffer<StreamToken> = createRingBuffer(STREAM_BUFFER_CAPACITY);
-  const backpressure: BackpressureController = createBackpressureController({
-    highWatermark: 0.75,
-    lowWatermark: 0.25,
-    onPause: () => {
-      // In a real integration, this would signal the WebSocket/SSE adapter
-      // to pause reading from the upstream. For now, we simply stop
-      // reading from the buffer until utilization drops.
-    },
-    onResume: () => {
-      // Signal to resume reading from upstream.
-    },
-  });
 
   // ── Core layout-and-render pass ────────────────────────────────
 
@@ -215,7 +214,14 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
         return;
       }
 
-      // 2. Run AST transform pipeline (auto-paragraph, font resolution, etc.)
+      // A web font finished loading: everything measured so far used
+      // fallback metrics. Drop cached measurements and re-measure.
+      if (fontsChanged) {
+        fontsChanged = false;
+        measurer.invalidateAll();
+      }
+
+      // 2. Run AST transform pipeline (font resolution, etc.)
       runTransforms(doc, config.theme);
 
       // 3. Collect dirty node IDs for incremental constraint solving (ADR-007)
@@ -252,6 +258,7 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
 
       // 6. Measure text (cache-backed, pretext-powered) using real widths
       const measurements = measurer.measureNodes(measurementRequests);
+      watchFonts(measurementRequests);
 
       // 7. Calculate geometry (size + position)
       const boxes = geometryCalc.calculate(roots, constraints, measurements, config.theme);
@@ -259,7 +266,9 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
       // 8. Build renderer-agnostic draw commands
       //    Pass nodeIndex so the command-builder can access AST props
       //    for structured components (MetricCard, Callout, etc.)
-      const commands = buildRenderCommands(boxes, config.theme, doc.nodeIndex);
+      const commands = applyImagePolicy(
+        buildRenderCommands(boxes, config.theme, doc.nodeIndex),
+      );
 
       // 9. Clear dirty flags after successful layout pass
       clearDirtyFlags(roots);
@@ -270,6 +279,57 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
       // Log but don't crash the pipeline — the next feed() will
       // schedule another layout pass that may succeed.
       console.error('[SpatialPipeline] Layout pass error:', error);
+    }
+  }
+
+  /**
+   * Start loading any font that is not loaded yet. When one finishes, the
+   * measurement caches are invalidated and layout re-runs, so text first
+   * measured with fallback metrics is corrected.
+   */
+  function watchFonts(requests: ReadonlyArray<TextMeasurementRequest>): void {
+    let pending: Set<FontDescriptor> | null = null;
+    for (const req of requests) {
+      if (!fontLoader.isLoaded(req.font)) {
+        (pending ??= new Set()).add(req.font);
+      }
+    }
+    if (pending === null) return;
+    for (const f of pending) {
+      void fontLoader.ensureLoaded(f).then(() => {
+        if (destroyed) return;
+        fontsChanged = true;
+        markAllDirty();
+        scheduleLayout();
+      });
+    }
+  }
+
+  /** Drop or rewrite image URLs according to config.resolveImageSrc. */
+  function applyImagePolicy(commands: RenderCommand[]): RenderCommand[] {
+    let out: RenderCommand[] | null = null;
+    for (let i = 0; i < commands.length; i++) {
+      const cmd = commands[i]!;
+      if (cmd.kind !== 'draw-image') {
+        if (out !== null) out.push(cmd);
+        continue;
+      }
+      const src = config.resolveImageSrc(cmd.src);
+      if (src === cmd.src) {
+        if (out !== null) out.push(cmd);
+        continue;
+      }
+      out ??= commands.slice(0, i);
+      if (src !== null) out.push({ ...cmd, src });
+    }
+    return out ?? commands;
+  }
+
+  function markAllDirty(): void {
+    previousConstraints = null;
+    const doc = astBuilder.getDocument();
+    for (const root of doc.children) {
+      root.dirty.constraintDirty = true;
     }
   }
 
@@ -396,64 +456,41 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
     scheduleLayout();
   }
 
-  function feedStream(stream: ReadableStream<string>): void {
+  async function feedStream(
+    stream: ReadableStream<string | Uint8Array>,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<void> {
     if (destroyed) return;
 
     const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    const signal = options?.signal;
+    const onAbort = (): void => {
+      reader.cancel().catch(() => { /* already closed */ });
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
 
-    function pump(): void {
-      reader.read().then(
-        (result) => {
-          if (destroyed) {
-            reader.cancel().catch(() => {
-              // Swallow cancel errors after destroy
-            });
-            return;
-          }
-
-          if (result.done) {
-            // Stream ended — flush the tokenizer to emit any trailing
-            // partial content and EOF
-            const finalTokens = tokenizer.flush();
-            if (finalTokens.length > 0) {
-              astBuilder.push(finalTokens);
-              scheduleLayout();
-            }
-            return;
-          }
-
-          // Feed the chunk through the normal pipeline path
-          feed(result.value);
-
-          // Check backpressure after each write. If the stream buffer
-          // is above the high watermark, the onPause callback has been
-          // invoked (which can signal the upstream to pause). When it
-          // drops below the low watermark, onResume fires.
-          // We drain the stream buffer before the next pump cycle.
-          while (!streamBuffer.isEmpty()) {
-            const token = streamBuffer.read();
-            if (token === undefined) break;
-            // StreamToken is not yet processed here — it's available
-            // for future use if a consumer wants to track offsets.
-          }
-          backpressure.check(streamBuffer.utilization());
-
-          // Continue pumping
-          pump();
-        },
-        (_error: unknown) => {
-          // Stream errored — flush what we have and stop.
-          const finalTokens = tokenizer.flush();
-          if (finalTokens.length > 0) {
-            astBuilder.push(finalTokens);
-            scheduleLayout();
-          }
-          streamBuffer.clear();
-        },
-      );
+    try {
+      for (;;) {
+        if (destroyed || signal?.aborted === true) {
+          await reader.cancel().catch(() => { /* already closed */ });
+          break;
+        }
+        const result = await reader.read();
+        if (result.done) break;
+        const chunk = typeof result.value === 'string'
+          ? result.value
+          : decoder.decode(result.value, { stream: true });
+        feed(chunk);
+      }
+      const tail = decoder.decode();
+      if (tail.length > 0) feed(tail);
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      reader.releaseLock();
+      // Whatever happened (done, aborted, errored), close what we have.
+      end();
     }
-
-    pump();
   }
 
   function onRender(
@@ -493,19 +530,8 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
     viewport.width = newWidth;
     viewport.height = newHeight;
 
-    // Viewport change invalidates all constraints — clear the
-    // previous constraint cache to force a full solve next frame
-    previousConstraints = null;
-
-    // Mark all root nodes as dirty so the incremental solver
-    // recomputes them even if they weren't individually changed
-    const doc = astBuilder.getDocument();
-    for (let i = 0; i < doc.children.length; i++) {
-      const root = doc.children[i];
-      if (root !== undefined) {
-        root.dirty.constraintDirty = true;
-      }
-    }
+    // Viewport change invalidates all constraints: force a full solve
+    markAllDirty();
 
     // A viewport change invalidates all constraints — schedule re-layout
     scheduleLayout();
@@ -517,14 +543,19 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
 
   function flush(): void {
     if (destroyed) return;
+    scheduler.flush();
+  }
 
-    // Flush any remaining buffered text in the tokenizer (e.g., bare text
-    // that hasn't been emitted because no tag-start or newline followed it).
+  function end(): void {
+    if (destroyed) return;
+
+    // Emit any partial tag as text, then EOF (which closes all open nodes).
     const finalTokens = tokenizer.flush();
     if (finalTokens.length > 0) {
       astBuilder.push(finalTokens);
     }
 
+    scheduleLayout();
     scheduler.flush();
   }
 
@@ -539,6 +570,7 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
   return {
     feed,
     feedStream,
+    end,
     onRender,
     resize,
     getDocument,

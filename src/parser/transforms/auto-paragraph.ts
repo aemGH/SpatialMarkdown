@@ -6,7 +6,10 @@
  * receives text in multiple chunks separated by newline tokens, it can
  * create adjacent Text nodes that should logically be one paragraph.
  *
- * Invariant: Only merges siblings of kind 'text'. Never touches headings,
+ * Not part of the default pipeline (see runTransforms): merging changes the
+ * layout of text that is already on screen. Call it directly if wanted.
+ *
+ * Invariant: Only merges closed siblings of kind 'text'. Never touches headings,
  * code-blocks, or other text-bearing kinds — those are semantically distinct.
  *
  * Mutation strategy:
@@ -64,7 +67,7 @@ function mergeTextRun(
   while (readIdx < children.length) {
     const current = children[readIdx];
 
-    if (current === undefined || !isTextNode(current)) {
+    if (current === undefined || !isTextNode(current) || current.status !== 'closed') {
       // Non-text node — keep as-is, advance both pointers
       if (readIdx !== writeIdx) {
         children[writeIdx] = children[readIdx]!;
@@ -81,7 +84,9 @@ function mergeTextRun(
 
     while (readIdx < children.length) {
       const next = children[readIdx];
-      if (next === undefined || !isTextNode(next)) break;
+      // Never absorb a node that is still open: the AST builder keeps
+      // appending streamed text to it, which would be lost once detached.
+      if (next === undefined || !isTextNode(next) || next.status !== 'closed') break;
 
       // Absorb `next` into `anchor`
       const appendedText = next.textBuffer.raw;

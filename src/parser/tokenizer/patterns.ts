@@ -111,17 +111,10 @@ export const TAG_CLOSE_RE: RegExp = /^<\/([A-Z][A-Za-z]*)>$/;
 export const SELF_CLOSING_RE: RegExp = /^\/>/;
 
 /**
- * Matches a single attribute in either form:
- *   - key="value"   (string attribute)
- *   - key={value}   (expression attribute — stored as the raw inner string)
+ * Matches a single simple attribute (`key="value"` or `key={value}`).
  *
- * Captures:
- *   [1] attribute name
- *   [2] quoted string value (without quotes), OR undefined
- *   [3] braced expression value (without braces), OR undefined
- *
- * Applied repeatedly to the attribute portion of a tag to extract
- * all key-value pairs.
+ * @deprecated Kept for backwards compatibility only. It cannot handle
+ * single quotes or nested braces; the tokenizer uses `parseAttributes`.
  */
 export const ATTR_RE: RegExp =
   /([a-zA-Z][a-zA-Z0-9]*)=(?:"([^"]*)"|{([^}]*)})/g;
@@ -130,30 +123,102 @@ export const ATTR_RE: RegExp =
  * Parses an attribute string (the portion between the tag name and the
  * closing `>` or `/>`) into a Map of key→value pairs.
  *
- * Handles both `key="value"` and `key={value}` forms. For `key={value}`,
- * the value is stored as the raw inner text (no braces).
+ * Supported forms:
+ *   key="value"      double-quoted string
+ *   key='value'      single-quoted string
+ *   key={expr}       expression; braces may nest (`{[{"x":1}]}`) and the
+ *                    raw inner text is stored. A lone string literal
+ *                    (`{"hi"}`) is unwrapped to `hi`.
+ *   key=value        bare word (up to the next whitespace)
+ *   key              boolean shorthand, stored as "true"
  *
- * Returns a ReadonlyMap to satisfy the TagOpenToken.attributes type.
+ * Malformed input never throws: unparseable characters are skipped.
  */
 export function parseAttributes(attrString: string): ReadonlyMap<string, string> {
   const attrs = new Map<string, string>();
-  if (attrString.trim().length === 0) {
-    return attrs;
-  }
+  const s = attrString;
+  const n = s.length;
+  let i = 0;
 
-  // Reset lastIndex since ATTR_RE has the `g` flag
-  ATTR_RE.lastIndex = 0;
+  while (i < n) {
+    // Skip to the start of a name
+    while (i < n && !isNameStart(s.charCodeAt(i))) i++;
+    if (i >= n) break;
 
-  let match: RegExpExecArray | null = ATTR_RE.exec(attrString);
-  while (match !== null) {
-    const name = match[1];
-    // match[2] is the quoted value, match[3] is the braced value
-    const value = match[2] ?? match[3] ?? '';
-    if (name !== undefined) {
-      attrs.set(name, value);
+    const nameStart = i;
+    while (i < n && isNameChar(s.charCodeAt(i))) i++;
+    const name = s.slice(nameStart, i);
+
+    // Optional whitespace, then `=`?
+    let j = i;
+    while (j < n && isSpace(s[j]!)) j++;
+    if (s[j] !== '=') {
+      attrs.set(name, 'true');
+      continue;
     }
-    match = ATTR_RE.exec(attrString);
+    j++;
+    while (j < n && isSpace(s[j]!)) j++;
+
+    const open = s[j];
+    if (open === '"' || open === "'") {
+      const close = s.indexOf(open, j + 1);
+      const end = close === -1 ? n : close;
+      attrs.set(name, s.slice(j + 1, end));
+      i = close === -1 ? n : close + 1;
+    } else if (open === '{') {
+      const end = findBraceEnd(s, j);
+      attrs.set(name, unwrapStringLiteral(s.slice(j + 1, end).trim()));
+      i = end + 1;
+    } else {
+      const valueStart = j;
+      while (j < n && !isSpace(s[j]!)) j++;
+      attrs.set(name, s.slice(valueStart, j));
+      i = j;
+    }
   }
 
   return attrs;
+}
+
+/** Index of the `}` matching the `{` at `openIndex` (or the string length). */
+function findBraceEnd(s: string, openIndex: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let k = openIndex; k < s.length; k++) {
+    const ch = s[k]!;
+    if (quote !== null) {
+      if (ch === '\\') k++;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) return k;
+    }
+  }
+  return s.length;
+}
+
+function unwrapStringLiteral(v: string): string {
+  if (v.length >= 2) {
+    const q = v[0];
+    if ((q === '"' || q === "'" || q === '`') && v[v.length - 1] === q && v.indexOf(q, 1) === v.length - 1) {
+      return v.slice(1, -1);
+    }
+  }
+  return v;
+}
+
+function isSpace(ch: string): boolean {
+  return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
+}
+
+function isNameStart(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95; // A-Z a-z _
+}
+
+function isNameChar(c: number): boolean {
+  return isNameStart(c) || (c >= 48 && c <= 57) || c === 45; // 0-9 -
 }

@@ -29,9 +29,8 @@ describe('Pipeline Integration', () => {
   describe('feed() + getDocument()', () => {
     it('should parse simple text into a text node', () => {
       pipeline.feed('Hello World');
-      // Bare text stays buffered in the tokenizer until flush/EOF —
-      // finalize the stream so the AST builder receives the text + EOF tokens.
-      pipeline.flush();
+      // end() finalizes the input (EOF closes the auto-created text node).
+      pipeline.end();
 
       const doc = pipeline.getDocument();
       expect(doc.children.length).toBeGreaterThanOrEqual(1);
@@ -221,10 +220,16 @@ describe('Pipeline Integration', () => {
       pipeline.feed('<Slide>test</Slide>');
       pipeline.flush();
 
-      // Both subscribers should have been called
-      // Note: may be 0 if layout pass errors out (no canvas), but the
-      // subscription mechanism itself is valid
+      // Both subscribers are called once per layout pass
+      expect(count1).toBe(1);
+      expect(count2).toBe(1);
+
+      // After unsubscribing, only the second one is called
       unsub1();
+      pipeline.resize(640, 480);
+      pipeline.flush();
+      expect(count1).toBe(1);
+      expect(count2).toBe(2);
     });
   });
 });

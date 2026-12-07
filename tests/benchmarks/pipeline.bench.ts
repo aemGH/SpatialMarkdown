@@ -25,7 +25,7 @@ import { runTransforms } from '../../src/parser/transforms/index';
 import { defaultTheme } from '../../src/types/theme';
 import { px } from '../../src/types/primitives';
 import type { SpatialNode, SpatialDocument } from '../../src/types/ast';
-import type { MeasurementResult, LayoutConstraint } from '../../src/types/layout';
+import type { MeasurementResult } from '../../src/types/layout';
 import type { NodeId } from '../../src/types/primitives';
 
 // ─── Test Fixtures ─────────────────────────────────────────────────────
@@ -258,5 +258,6 @@ describe('Frame Scheduler', () => {
     }
 
     scheduler.destroy();
+    if (counter !== 1_000) throw new Error('scheduler dropped callbacks');
   });
 });

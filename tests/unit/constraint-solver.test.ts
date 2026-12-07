@@ -9,7 +9,6 @@ import { createASTBuilder } from '../../src/parser/ast/builder';
 import { createTokenizer } from '../../src/parser/tokenizer/state-machine';
 import { px } from '../../src/types/primitives';
 import type { SpatialNode } from '../../src/types/ast';
-import type { Pixels } from '../../src/types/primitives';
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 

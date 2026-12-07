@@ -6,8 +6,7 @@
 
 import { createASTBuilder } from '../../src/parser/ast/builder';
 import type { SpatialToken } from '../../src/types/tokens';
-import type { ASTDelta } from '../../src/types/delta';
-import type { SpatialNode, SpatialDocument } from '../../src/types/ast';
+import type { SpatialNode } from '../../src/types/ast';
 
 // ─── Token Factories ─────────────────────────────────────────────────
 
@@ -36,27 +35,6 @@ function eofToken(offset = 0): SpatialToken {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
-
-/** Find a child node by kind (shallow). */
-function findChild(doc: SpatialDocument, kind: SpatialNode['kind']): SpatialNode | undefined {
-  return doc.children.find((n) => n.kind === kind);
-}
-
-/** Get the first child of a container node. */
-function firstChild(node: SpatialNode): SpatialNode | undefined {
-  switch (node.kind) {
-    case 'slide':
-    case 'auto-grid':
-    case 'stack':
-    case 'columns':
-    case 'canvas':
-    case 'quote':
-    case 'callout':
-      return node.children[0];
-    default:
-      return undefined;
-  }
-}
 
 /** Get children of a container node. */
 function getChildren(node: SpatialNode): readonly SpatialNode[] {

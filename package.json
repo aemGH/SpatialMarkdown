@@ -45,7 +45,6 @@
   "scripts": {
     "dev": "vite",
     "demo": "vite --config vite.demo.config.ts",
-    "gemini": "vite --config vite.gemini.config.ts",
     "build": "vite build && tsc --emitDeclarationOnly",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -54,7 +53,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src/ tests/",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
-    "prepublishOnly": "npm run typecheck && npm run test && npm run build"
+    "prepublishOnly": "npm run typecheck && npm run test && npm run build",
+    "serve": "serve -l 3007"
   },
   "dependencies": {
     "@chenglou/pretext": "^0.0.5"
@@ -82,6 +82,7 @@
     "prettier": "^3.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "serve": "^14.2.6",
     "typescript": "^5.8.0",
     "vite": "^6.0.0",
     "vite-plugin-dts": "^4.0.0",

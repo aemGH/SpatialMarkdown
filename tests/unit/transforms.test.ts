@@ -11,27 +11,12 @@ import { normalizeHeadings } from '../../src/parser/transforms/heading-levels';
 import { resolveListNumbers } from '../../src/parser/transforms/list-numbering';
 import { runTransforms } from '../../src/parser/transforms/index';
 import { createASTBuilder } from '../../src/parser/ast/builder';
-import type { SpatialDocument, SpatialNode } from '../../src/types/ast';
+import type { SpatialNode } from '../../src/types/ast';
 import type { ThemeConfig } from '../../src/types/theme';
 import { defaultTheme } from '../../src/types/theme';
-import { font, px } from '../../src/types/primitives';
+import { font } from '../../src/types/primitives';
 
 // ─── Helpers ─────────────────────────────────────────────────────────
-
-/** Build a document from a Spatial Markdown string using the pipeline stages. */
-function buildDoc(markup: string): SpatialDocument {
-  const { createTokenizer } = require('../../src/parser/tokenizer/state-machine');
-  const tokenizer = createTokenizer();
-  const builder = createASTBuilder();
-
-  const tokens = tokenizer.feed(markup);
-  if (tokens.length > 0) builder.push(tokens);
-
-  const finalTokens = tokenizer.flush();
-  if (finalTokens.length > 0) builder.push(finalTokens);
-
-  return builder.getDocument();
-}
 
 /** Get children of a container node. */
 function getChildren(node: SpatialNode): SpatialNode[] {
@@ -464,7 +449,7 @@ describe('resolveListNumbers', () => {
 // ─── runTransforms (integration) ──────────────────────────────────────
 
 describe('runTransforms', () => {
-  it('should run the full pipeline and return aggregated deltas', () => {
+  it('should keep explicit <Text> siblings as separate paragraphs', () => {
     const builder = createASTBuilder();
     builder.push([
       { kind: 'tag-open', tag: 'Slide', attributes: new Map(), selfClosing: false, offset: 0 },
@@ -478,19 +463,38 @@ describe('runTransforms', () => {
     ]);
 
     const doc = builder.getDocument();
-
     const deltas = runTransforms(doc, defaultTheme);
 
-    // autoParagraph should have produced deltas (node-removed, text-appended)
-    // normalizeHeadings and resolveListNumbers are no-ops
-    // resolveFonts may produce dirty flags but no deltas
-    expect(deltas.length).toBeGreaterThan(0);
+    // autoParagraph is no longer part of the default pipeline; the other
+    // passes produce no structural deltas.
+    expect(deltas).toEqual([]);
 
-    // The merged text node should have 'AB' as its content
     const slide = doc.children[0]!;
-    const textNodes = getChildren(slide).filter(c => c.kind === 'text');
-    expect(textNodes.length).toBe(1);
-    const buffer = (textNodes[0]! as SpatialNode & { textBuffer: { raw: string } }).textBuffer;
-    expect(buffer.raw).toBe('AB');
+    const texts = getChildren(slide)
+      .filter(c => c.kind === 'text')
+      .map(c => (c as SpatialNode & { textBuffer: { raw: string } }).textBuffer.raw);
+    expect(texts).toEqual(['A', 'B']);
+  });
+
+  it('autoParagraph never absorbs a node that is still open', () => {
+    const builder = createASTBuilder();
+    builder.push([
+      { kind: 'tag-open', tag: 'Stack', attributes: new Map(), selfClosing: false, offset: 0 },
+      { kind: 'tag-open', tag: 'Text', attributes: new Map(), selfClosing: false, offset: 7 },
+      { kind: 'text', content: 'Hello', offset: 13 },
+      { kind: 'tag-close', tag: 'Text', offset: 18 },
+      { kind: 'text', content: ' world', offset: 25 }, // auto-created, still open
+    ]);
+    const doc = builder.getDocument();
+    autoParagraph(doc);
+
+    // More text streams into the open node after the transform ran
+    builder.push([{ kind: 'text', content: ' and more', offset: 31 }]);
+
+    const stack = doc.children[0]!;
+    const texts = getChildren(stack)
+      .filter(c => c.kind === 'text')
+      .map(c => (c as SpatialNode & { textBuffer: { raw: string } }).textBuffer.raw);
+    expect(texts.join('|')).toBe('Hello| world and more');
   });
 });

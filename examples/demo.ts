@@ -82,7 +82,7 @@ pipeline.onRender((commands) => {
 
 // Feed Spatial Markdown from an LLM stream
 pipeline.feed('<Slide>Hello World</Slide>');
-pipeline.flush();
+pipeline.end();
   </CodeBlock>
   <Spacer height={12} />
   The pipeline tokenizes, parses, measures, and renders — all in one frame.
@@ -123,7 +123,7 @@ pipeline.flush();
   <CodeBlock language="typescript" title="Usage">
 const pipeline = createPipeline();
 pipeline.feed(llmChunk);
-pipeline.flush();
+pipeline.end();
   </CodeBlock>
 </Slide>`,
 };
@@ -430,7 +430,7 @@ function feedInstant(text: string): void {
 
   totalTokens = text.length;
   pipeline.feed(text);
-  pipeline.flush();
+  pipeline.end();
 
   editor.value = text;
   charCount.textContent = `${text.length} chars`;

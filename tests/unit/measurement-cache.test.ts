@@ -21,7 +21,6 @@ function mockPrepared(id: number): PreparedText {
 }
 
 const testFont: FontDescriptor = font('14px Inter');
-const altFont: FontDescriptor = font('16px Georgia');
 
 // ─── Tests ───────────────────────────────────────────────────────────
 

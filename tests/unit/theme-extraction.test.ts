@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { mapExtractedTheme } from '../../src/theme/map-extracted-theme';
 import type { ExtractedTheme } from '../../src/theme/extract-theme';
-import { defaultTheme, darkTheme } from '../../src/types/theme';
+import { defaultTheme } from '../../src/types/theme';
 
 // ─── Test Fixtures ────────────────────────────────────────────────────
 
