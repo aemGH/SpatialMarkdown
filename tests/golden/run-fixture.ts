@@ -49,7 +49,7 @@ export function runFixture(fixture: GoldenFixture): FixtureResult {
 
   const start = performance.now();
   pipeline.feed(fixture.markup);
-  pipeline.flush();
+  pipeline.end();
   const elapsedMs = performance.now() - start;
 
   unsubscribe();

@@ -16,6 +16,8 @@ export default defineConfig({
         index: resolve(__dirname, 'src/index.ts'),
         'canvas/index': resolve(__dirname, 'src/renderer/canvas/index.ts'),
         'bridge/index': resolve(__dirname, 'src/bridge/index.ts'),
+        'streams/index': resolve(__dirname, 'src/streams/index.ts'),
+        'streams/gemini': resolve(__dirname, 'src/streams/from-gemini.ts'),
         'ssr/index': resolve(__dirname, 'src/ssr/index.ts'),
       },
       formats: ['es', 'cjs'],

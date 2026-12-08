@@ -62,8 +62,8 @@ export interface CreateAppOptions {
 
   /**
    * Auto-flush behavior:
-   *  - 'stream-end' (default): flushes automatically when feedStream() finishes
-   *  - 'manual': you call app.flush() yourself (for tests/SSR)
+   *  - 'stream-end' (default): ends the input automatically when feedStream() finishes
+   *  - 'manual': you call app.flush() yourself when the input is complete (tests/SSR)
    */
   readonly flush?: 'stream-end' | 'manual';
 
@@ -296,7 +296,7 @@ export function createApp(options: CreateAppOptions): SpatialApp {
   function feedComplete(markup: string): void {
     if (destroyed) return;
     pipeline.feed(markup);
-    pipeline.flush();
+    pipeline.end();
   }
 
   async function feedStream(
@@ -330,12 +330,12 @@ export function createApp(options: CreateAppOptions): SpatialApp {
           }
           // Stream complete — auto-flush if configured
           if (flushMode === 'stream-end' && !destroyed) {
-            pipeline.flush();
+            pipeline.end();
           }
           resolve();
         } catch (err) {
           if (flushMode === 'stream-end' && !destroyed) {
-            pipeline.flush();
+            pipeline.end();
           }
           reject(err);
         }
@@ -348,9 +348,10 @@ export function createApp(options: CreateAppOptions): SpatialApp {
     rebuildPipeline();
   }
 
+  /** App-level flush means "the input is complete": close tags and lay out. */
   function flush(): void {
     if (destroyed) return;
-    pipeline.flush();
+    pipeline.end();
   }
 
   function on(event: 'render' | 'error' | 'resize', cb: unknown): () => void {

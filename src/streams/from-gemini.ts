@@ -4,6 +4,9 @@
  * Works with the Gemini API (streamGenerateContent with alt=sse).
  * Filters out "thought" parts from Gemini 2.5+ models.
  *
+ * Opt-in: not part of `@spatial-markdown/engine/streams`. Import it
+ * explicitly from `@spatial-markdown/engine/streams/gemini`.
+ *
  * @module @spatial-markdown/engine/streams
  */
 
@@ -17,8 +20,16 @@ import { fromSSE } from './from-sse';
  *
  * @example
  * ```ts
- * const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=${key}`;
- * const response = await fetch(url, { method: 'POST', body: JSON.stringify(payload) });
+ * import { fromGemini } from '@spatial-markdown/engine/streams/gemini';
+ *
+ * const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse';
+ * const response = await fetch(url, {
+ *   method: 'POST',
+ *   // Send the key in a header, never in the URL (URLs end up in logs).
+ *   // Keep real keys on your server; don't ship them to browsers.
+ *   headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+ *   body: JSON.stringify(payload),
+ * });
  * await app.feedStream(fromGemini(response.body!));
  * ```
  */

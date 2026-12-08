@@ -25,6 +25,11 @@
       "import": "./dist/streams/index.js",
       "require": "./dist/streams/index.cjs"
     },
+    "./streams/gemini": {
+      "types": "./dist/streams/gemini.d.ts",
+      "import": "./dist/streams/gemini.js",
+      "require": "./dist/streams/gemini.cjs"
+    },
     "./bridge": {
       "types": "./dist/bridge/index.d.ts",
       "import": "./dist/bridge/index.js",
@@ -48,7 +53,6 @@
   "scripts": {
     "dev": "vite",
     "showcase": "vite --config vite.showcase.config.ts",
-    "gemini": "vite --config vite.gemini.config.ts",
     "build": "vite build && npm run build:quickjs && tsc --emitDeclarationOnly",
     "build:quickjs": "vite build --config vite.quickjs.config.ts && node -e \"require('fs').copyFileSync('dist/quickjs/index.js', 'android/spatial-engine/src/main/assets/quickjs-engine.js')\"",
     "test": "vitest run",

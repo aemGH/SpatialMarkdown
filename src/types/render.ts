@@ -42,17 +42,29 @@ export interface StrokeRectCommand {
 }
 
 /** Draws a text string at a given position with font, color, and max-width constraints. */
+/**
+ * Draws text inside a box.
+ *
+ * Positioning contract (every renderer must follow it):
+ *   - `x`, `y` are the TOP-LEFT corner of a box `maxWidth` pixels wide.
+ *   - `align` places the text inside that box: 'left' at `x`, 'center'
+ *     at `x + maxWidth / 2`, 'right' at `x + maxWidth`.
+ *   - `x` is never the alignment anchor itself.
+ */
 export interface FillTextCommand {
   readonly kind: 'fill-text';
   readonly nodeId: NodeId;
   readonly text: string;
+  /** Left edge of the text box (not the alignment anchor). */
   readonly x: Pixels;
+  /** Top edge of the first line. */
   readonly y: Pixels;
   readonly font: FontDescriptor;
   readonly color: string;
+  /** Width of the text box; text wider than this is squeezed or clipped. */
   readonly maxWidth: Pixels;
   readonly lineHeight: Pixels;
-  /** Horizontal text alignment. Defaults to 'left' if undefined. */
+  /** Horizontal alignment inside the box. Defaults to 'left' if undefined. */
   readonly align?: 'left' | 'center' | 'right';
 }
 

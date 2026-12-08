@@ -20,7 +20,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 3,
+    "nodeId": 2,
     "text": "Hello Android ",
     "x": 32,
     "y": 32,
@@ -32,7 +32,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 3,
+    "nodeId": 2,
     "text": "Native!",
     "x": 32,
     "y": 78,
@@ -44,7 +44,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 6,
+    "nodeId": 4,
     "text": "This text is parsed by TypeScript, measured by pretext, ",
     "x": 32,
     "y": 164,
@@ -56,7 +56,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 6,
+    "nodeId": 4,
     "text": "and drawn natively by Jetpack Compose at 60fps.",
     "x": 32,
     "y": 184,
@@ -68,7 +68,7 @@
   },
   {
     "kind": "fill-rect",
-    "nodeId": 13,
+    "nodeId": 7,
     "x": 32,
     "y": 244,
     "width": 165.5,
@@ -78,7 +78,7 @@
   },
   {
     "kind": "stroke-rect",
-    "nodeId": 13,
+    "nodeId": 7,
     "x": 32,
     "y": 244,
     "width": 165.5,
@@ -89,7 +89,7 @@
   },
   {
     "kind": "clip-rect",
-    "nodeId": 13,
+    "nodeId": 7,
     "x": 32,
     "y": 244,
     "width": 165.5,
@@ -98,7 +98,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 13,
+    "nodeId": 7,
     "text": "PERFORMANCE",
     "x": 52,
     "y": 264,
@@ -110,7 +110,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 13,
+    "nodeId": 7,
     "text": "60 FPS",
     "x": 52,
     "y": 288,
@@ -122,11 +122,11 @@
   },
   {
     "kind": "restore-clip",
-    "nodeId": 13
+    "nodeId": 7
   },
   {
     "kind": "fill-rect",
-    "nodeId": 15,
+    "nodeId": 8,
     "x": 213.5,
     "y": 244,
     "width": 165.5,
@@ -136,7 +136,7 @@
   },
   {
     "kind": "stroke-rect",
-    "nodeId": 15,
+    "nodeId": 8,
     "x": 213.5,
     "y": 244,
     "width": 165.5,
@@ -147,7 +147,7 @@
   },
   {
     "kind": "clip-rect",
-    "nodeId": 15,
+    "nodeId": 8,
     "x": 213.5,
     "y": 244,
     "width": 165.5,
@@ -156,7 +156,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 15,
+    "nodeId": 8,
     "text": "LAYOUT SHIFT",
     "x": 233.5,
     "y": 264,
@@ -168,7 +168,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 15,
+    "nodeId": 8,
     "text": "Zero",
     "x": 233.5,
     "y": 288,
@@ -180,11 +180,11 @@
   },
   {
     "kind": "restore-clip",
-    "nodeId": 15
+    "nodeId": 8
   },
   {
     "kind": "fill-rect",
-    "nodeId": 20,
+    "nodeId": 10,
     "x": 32,
     "y": 384,
     "width": 347,
@@ -194,7 +194,7 @@
   },
   {
     "kind": "stroke-rect",
-    "nodeId": 20,
+    "nodeId": 10,
     "x": 32,
     "y": 384,
     "width": 347,
@@ -205,7 +205,7 @@
   },
   {
     "kind": "clip-rect",
-    "nodeId": 20,
+    "nodeId": 10,
     "x": 32,
     "y": 384,
     "width": 347,
@@ -214,7 +214,7 @@
   },
   {
     "kind": "fill-rect",
-    "nodeId": 20,
+    "nodeId": 10,
     "x": 32,
     "y": 384,
     "width": 4,
@@ -224,7 +224,7 @@
   },
   {
     "kind": "fill-rect",
-    "nodeId": 20,
+    "nodeId": 10,
     "x": 52,
     "y": 406,
     "width": 18,
@@ -234,7 +234,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 20,
+    "nodeId": 10,
     "text": "★",
     "x": 56,
     "y": 408,
@@ -246,7 +246,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 20,
+    "nodeId": 10,
     "text": "Bridged Architecture",
     "x": 78,
     "y": 404,
@@ -258,7 +258,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 20,
+    "nodeId": 10,
     "text": "The Kotlin Adapter is just a dumb renderer. No ",
     "x": 52,
     "y": 434,
@@ -270,7 +270,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 20,
+    "nodeId": 10,
     "text": "layout math happens here!",
     "x": 52,
     "y": 454,
@@ -282,41 +282,41 @@
   },
   {
     "kind": "restore-clip",
-    "nodeId": 20
+    "nodeId": 10
   },
   {
     "kind": "fill-rect",
-    "nodeId": 24,
+    "nodeId": 12,
     "x": 32,
     "y": 530,
     "width": 347,
-    "height": 218,
+    "height": 178,
     "color": "#F8F9FA",
     "borderRadius": 8
   },
   {
     "kind": "stroke-rect",
-    "nodeId": 24,
+    "nodeId": 12,
     "x": 32,
     "y": 530,
     "width": 347,
-    "height": 218,
+    "height": 178,
     "color": "#DEE2E6",
     "lineWidth": 1,
     "borderRadius": 8
   },
   {
     "kind": "clip-rect",
-    "nodeId": 24,
+    "nodeId": 12,
     "x": 32,
     "y": 530,
     "width": 347,
-    "height": 218,
+    "height": 178,
     "borderRadius": 8
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
+    "nodeId": 12,
     "text": "How it works",
     "x": 48,
     "y": 546,
@@ -328,7 +328,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
+    "nodeId": 12,
     "text": "1",
     "x": 48,
     "y": 572,
@@ -340,8 +340,8 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
-    "text": "",
+    "nodeId": 12,
+    "text": "SpatialEngineView(",
     "x": 80,
     "y": 572,
     "font": "14px \"JetBrains Mono\", monospace",
@@ -352,7 +352,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
+    "nodeId": 12,
     "text": "2",
     "x": 48,
     "y": 592,
@@ -364,8 +364,8 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
-    "text": "SpatialEngineView(",
+    "nodeId": 12,
+    "text": "    onControllerReady = { ctrl ->",
     "x": 80,
     "y": 592,
     "font": "14px \"JetBrains Mono\", monospace",
@@ -376,7 +376,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
+    "nodeId": 12,
     "text": "3",
     "x": 48,
     "y": 612,
@@ -388,8 +388,8 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
-    "text": "    onControllerReady = { ctrl ->",
+    "nodeId": 12,
+    "text": "        ctrl.feed(\"<Slide>...</",
     "x": 80,
     "y": 612,
     "font": "14px \"JetBrains Mono\", monospace",
@@ -400,7 +400,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
+    "nodeId": 12,
     "text": "4",
     "x": 48,
     "y": 632,
@@ -412,8 +412,8 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
-    "text": "        ctrl.feed(\"<Slide>...</",
+    "nodeId": 12,
+    "text": "Slide>\")",
     "x": 80,
     "y": 632,
     "font": "14px \"JetBrains Mono\", monospace",
@@ -424,7 +424,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
+    "nodeId": 12,
     "text": "5",
     "x": 48,
     "y": 652,
@@ -436,8 +436,8 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
-    "text": "Slide>\")",
+    "nodeId": 12,
+    "text": "    }",
     "x": 80,
     "y": 652,
     "font": "14px \"JetBrains Mono\", monospace",
@@ -448,7 +448,7 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
+    "nodeId": 12,
     "text": "6",
     "x": 48,
     "y": 672,
@@ -460,8 +460,8 @@
   },
   {
     "kind": "fill-text",
-    "nodeId": 24,
-    "text": "    }",
+    "nodeId": 12,
+    "text": ")",
     "x": 80,
     "y": 672,
     "font": "14px \"JetBrains Mono\", monospace",
@@ -471,56 +471,8 @@
     "align": "left"
   },
   {
-    "kind": "fill-text",
-    "nodeId": 24,
-    "text": "7",
-    "x": 48,
-    "y": 692,
-    "font": "14px \"JetBrains Mono\", monospace",
-    "color": "#868E96",
-    "maxWidth": 32,
-    "lineHeight": 20,
-    "align": "left"
-  },
-  {
-    "kind": "fill-text",
-    "nodeId": 24,
-    "text": ")",
-    "x": 80,
-    "y": 692,
-    "font": "14px \"JetBrains Mono\", monospace",
-    "color": "#212529",
-    "maxWidth": 283,
-    "lineHeight": 20,
-    "align": "left"
-  },
-  {
-    "kind": "fill-text",
-    "nodeId": 24,
-    "text": "8",
-    "x": 48,
-    "y": 712,
-    "font": "14px \"JetBrains Mono\", monospace",
-    "color": "#868E96",
-    "maxWidth": 32,
-    "lineHeight": 20,
-    "align": "left"
-  },
-  {
-    "kind": "fill-text",
-    "nodeId": 24,
-    "text": "    ",
-    "x": 80,
-    "y": 712,
-    "font": "14px \"JetBrains Mono\", monospace",
-    "color": "#212529",
-    "maxWidth": 283,
-    "lineHeight": 20,
-    "align": "left"
-  },
-  {
     "kind": "restore-clip",
-    "nodeId": 24
+    "nodeId": 12
   },
   {
     "kind": "restore-clip",

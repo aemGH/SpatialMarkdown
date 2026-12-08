@@ -110,9 +110,22 @@ pipeline.onRender((commands, info) => {
 
 pipeline.resize(800, 600);
 pipeline.feed(markup);
-pipeline.flush();
+pipeline.end();     // input complete: close open tags, lay out now
 pipeline.destroy();
 ```
+
+| Method | Use it for |
+|---|---|
+| `feed(text)` | Append a chunk. Layout runs on the next animation frame. |
+| `flush()` | Run the pending layout synchronously. Safe mid-stream: it does **not** end the input. |
+| `end()` | The input is complete: emit any partial tag as text, close every open element, lay out. |
+| `feedStream(stream)` | Consume a `ReadableStream`; ends the input automatically when the stream finishes. |
+
+At the `mount()` / `createApp()` level, `app.flush()` means "the input is
+complete" (it calls `end()`), and `feedComplete()` / `feedStream()` do it for you.
+
+Attributes may be written `key="v"`, `key='v'`, `key={expr}` (braces may
+nest), `key=bare`, or just `key` (boolean true), and may span lines.
 
 ---
 
@@ -121,7 +134,7 @@ pipeline.destroy();
 Connect to any LLM provider with one import:
 
 ```ts
-import { fromOpenAI, fromAnthropic, fromGemini, fromSSE } from '@spatial-markdown/engine/streams';
+import { fromOpenAI, fromAnthropic, fromSSE } from '@spatial-markdown/engine/streams';
 
 // OpenAI / Azure / Compatible providers
 await sm.feedStream(fromOpenAI(response.body!));
@@ -129,11 +142,15 @@ await sm.feedStream(fromOpenAI(response.body!));
 // Anthropic (Claude)
 await sm.feedStream(fromAnthropic(response.body!));
 
-// Google Gemini
-await sm.feedStream(fromGemini(response.body!));
-
 // Custom SSE — extract any field
 await sm.feedStream(fromSSE(response.body!, (data) => data?.text as string));
+```
+
+Google Gemini support is opt-in, from its own entry point:
+
+```ts
+import { fromGemini } from '@spatial-markdown/engine/streams/gemini';
+await sm.feedStream(fromGemini(response.body!));
 ```
 
 ---
@@ -165,6 +182,23 @@ Text measurement is the most expensive operation in layout. The engine implement
 The engine does not output HTML. It outputs a flat array of z-ordered `RenderCommand` objects (e.g., `fill-rect`, `fill-text`, `clip-rect`). 
 - **Web:** A High-DPI aware Canvas 2D backend blindly paints these commands, managing sub-pixel offsets for crisp 1px borders.
 - **Android:** An embedded QuickJS engine runs the TypeScript layout pipeline natively, bridging the resulting `RenderCommand` array to Android's Jetpack Compose for native 60fps mobile rendering.
+
+## Security
+
+The engine renders model output, so treat it as untrusted input:
+
+- **Images.** `<Image src>` URLs come from the model. A prompt-injected
+  image URL can make the viewer's device send data to another server. By
+  default only `https:`, `http:`, relative and `data:image/` URLs load.
+  Restrict further with `createPipeline({ resolveImageSrc })`: return a
+  (possibly rewritten) URL, or `null` to drop the image.
+- **Theme extraction.** `extractThemeFromURL()` fetches the site directly,
+  so it only works for sites that allow cross-origin requests. For others,
+  pass `proxyUrl` pointing at a CORS proxy you run yourself, or use
+  `extractThemeFromHTML()` with the page source. No third-party service is
+  ever contacted.
+- **API keys.** Stream adapters never handle keys. Keep provider keys on
+  your server and send them in headers, not URLs.
 
 ## Type Safety
 

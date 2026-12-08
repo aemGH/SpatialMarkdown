@@ -79,6 +79,11 @@ function createPaintMeasurementContext(): MeasurementContext {
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   const FLUSH_DELAY = 250;
 
+  /**
+   * Idle redraw: if no chunk arrives for FLUSH_DELAY ms, run the pending
+   * layout now. This only lays out; it never ends the input, so a pause
+   * in the LLM stream can't close open tags.
+   */
   function scheduleFlush(): void {
     if (flushTimer !== null) clearTimeout(flushTimer);
     flushTimer = setTimeout(() => {
@@ -123,13 +128,14 @@ function createPaintMeasurementContext(): MeasurementContext {
       }
     },
 
+    /** Called by the host when the response is complete. */
     flush() {
       if (flushTimer !== null) {
         clearTimeout(flushTimer);
         flushTimer = null;
       }
       if (pipeline !== null) {
-        pipeline.flush();
+        pipeline.end();
       }
     },
 

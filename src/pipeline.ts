@@ -45,6 +45,9 @@ import { createMeasurer } from './engine/measurement/index';
 import type { Measurer } from './engine/measurement/index';
 import { collectTextRequests } from './engine/measurement/index';
 import type { TextMeasurementRequest } from './engine/measurement/index';
+import { createFontLoader } from './engine/measurement/index';
+import type { FontLoader } from './engine/measurement/index';
+import type { FontDescriptor } from './types/primitives';
 import { createConstraintSolver } from './engine/constraints/index';
 import type { ConstraintSolver } from './engine/constraints/index';
 import { createGeometryCalculator } from './engine/geometry/index';
@@ -90,9 +93,8 @@ export interface SpatialPipeline {
 
   /**
    * Connect to a ReadableStream of text chunks (e.g., from an LLM).
-   * Each chunk is fed through `feed()` as it arrives. The stream is
-   * consumed asynchronously and cannot be cancelled from here —
-   * cancel the stream externally if needed.
+   * Each chunk is fed through `feed()` as it arrives, and the input is
+   * ended (as with `end()`) when the stream finishes or errors.
    */
   readonly feedStream: (
     stream: ReadableStream<string | StreamToken>,
@@ -146,8 +148,19 @@ export interface SpatialPipeline {
    * Synchronously execute any pending layout pass. Useful for tests,
    * demos, and SSR where you need the render output immediately
    * without waiting for requestAnimationFrame.
+   *
+   * Safe to call mid-stream: it does NOT end the input (open tags stay
+   * open, a partial tag stays buffered). Use `end()` for that.
    */
   readonly flush: () => void;
+
+  /**
+   * Mark the input as complete: any partial tag still buffered is emitted
+   * as text, every open element is closed, and a final layout pass runs
+   * synchronously. Call once, when the LLM response has finished.
+   * (`feedStream()` does this automatically when its stream ends.)
+   */
+  readonly end: () => void;
 
   /**
    * Tear down the pipeline. Cancels any pending animation frame,
@@ -186,6 +199,10 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
   const constraintSolver: ConstraintSolver = createConstraintSolver();
   const geometryCalc: GeometryCalculator = createGeometryCalculator();
   const scheduler: FrameScheduler = createFrameScheduler();
+  const fontLoader: FontLoader = createFontLoader();
+
+  /** Set when a web font finished loading since the last layout pass. */
+  let fontsChanged = false;
 
   // ── Mutable pipeline state ─────────────────────────────────────
 
@@ -349,7 +366,14 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
         return;
       }
 
-      // 2. Run AST transform pipeline (auto-paragraph, font resolution, etc.)
+      // A web font finished loading: everything measured so far used
+      // fallback metrics. Drop cached measurements and re-measure.
+      if (fontsChanged) {
+        fontsChanged = false;
+        measurer.invalidateAll();
+      }
+
+      // 2. Run AST transform pipeline (font resolution, etc.)
       runTransforms(doc, config.theme);
 
       // 3. Collect dirty node IDs for incremental constraint solving (ADR-007)
@@ -386,6 +410,7 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
 
       // 6. Measure text (cache-backed, pretext-powered) using real widths
       const measurements = measurer.measureNodes(measurementRequests);
+      watchFonts(measurementRequests);
 
       // 7. Calculate geometry (size + position)
       const boxes = geometryCalc.calculate(roots, constraints, measurements, config.theme);
@@ -393,7 +418,9 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
       // 8. Build renderer-agnostic draw commands
       //    Pass nodeIndex so the command-builder can access AST props
       //    for structured components (MetricCard, Callout, etc.)
-      const commands = buildRenderCommands(boxes, config.theme, doc.nodeIndex);
+      const commands = applyImagePolicy(
+        buildRenderCommands(boxes, config.theme, doc.nodeIndex),
+      );
 
       // 8b. Compute LayoutInfo from geometry output
       // We must calculate the actual occupied height, NOT the expanded height.
@@ -432,6 +459,58 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
     } catch (error: unknown) {
       // Notify error subscribers; fall back to console.error if none.
       notifyErrors(error);
+    }
+  }
+
+  /**
+   * Start loading any font that is not loaded yet. When one finishes, the
+   * measurement caches are invalidated and layout re-runs, so text first
+   * measured with fallback metrics is corrected. No-op outside browsers.
+   */
+  function watchFonts(requests: ReadonlyArray<TextMeasurementRequest>): void {
+    let pending: Set<FontDescriptor> | null = null;
+    for (const req of requests) {
+      if (!fontLoader.isLoaded(req.font)) {
+        (pending ??= new Set()).add(req.font);
+      }
+    }
+    if (pending === null) return;
+    for (const f of pending) {
+      void fontLoader.ensureLoaded(f).then(() => {
+        if (destroyed) return;
+        fontsChanged = true;
+        markAllDirty();
+        scheduleLayout();
+      });
+    }
+  }
+
+  /** Drop or rewrite image URLs according to config.resolveImageSrc. */
+  function applyImagePolicy(commands: RenderCommand[]): RenderCommand[] {
+    let out: RenderCommand[] | null = null;
+    for (let i = 0; i < commands.length; i++) {
+      const cmd = commands[i]!;
+      if (cmd.kind !== 'draw-image') {
+        if (out !== null) out.push(cmd);
+        continue;
+      }
+      const src = config.resolveImageSrc(cmd.src);
+      if (src === cmd.src) {
+        if (out !== null) out.push(cmd);
+        continue;
+      }
+      out ??= commands.slice(0, i);
+      if (src !== null) out.push({ ...cmd, src });
+    }
+    return out ?? commands;
+  }
+
+  /** Force a full constraint solve on the next layout pass. */
+  function markAllDirty(): void {
+    previousConstraints = null;
+    const doc = astBuilder.getDocument();
+    for (const root of doc.children) {
+      root.dirty.constraintDirty = true;
     }
   }
 
@@ -675,19 +754,9 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
     viewport.width = newWidth;
     viewport.height = newHeight;
 
-    // Viewport change invalidates all constraints — clear the
-    // previous constraint cache to force a full solve next frame
-    previousConstraints = null;
-
-    // Mark all root nodes as dirty so the incremental solver
-    // recomputes them even if they weren't individually changed
+    // Viewport change invalidates all constraints: force a full solve
+    markAllDirty();
     const doc = astBuilder.getDocument();
-    for (let i = 0; i < doc.children.length; i++) {
-      const root = doc.children[i];
-      if (root !== undefined) {
-        root.dirty.constraintDirty = true;
-      }
-    }
 
     // If the AST already has content, execute the layout pass
     // synchronously so the subscriber sees the result immediately.
@@ -707,14 +776,17 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
 
   function flush(): void {
     if (destroyed) return;
+    scheduler.flush();
+  }
 
-    // Flush any remaining buffered text in the tokenizer (e.g., bare text
-    // that hasn't been emitted because no tag-start or newline followed it).
+  function end(): void {
+    if (destroyed) return;
+    // Emit any partial tag as text, then EOF (which closes all open nodes).
     const finalTokens = tokenizer.flush();
     if (finalTokens.length > 0) {
       astBuilder.push(finalTokens);
     }
-
+    scheduleLayout();
     scheduler.flush();
   }
 
@@ -741,6 +813,7 @@ export function createPipeline(partialConfig?: Partial<EngineConfig>): SpatialPi
     resize,
     getDocument,
     flush,
+    end,
     destroy,
   };
 }
@@ -809,7 +882,7 @@ export function render(
   });
 
   pipeline.feed(markup);
-  pipeline.flush();
+  pipeline.end();
   pipeline.destroy();
 
   return result;

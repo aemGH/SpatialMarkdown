@@ -51,6 +51,8 @@ interface ImageCache {
 function createImageCache(): ImageCache {
   const cache = new Map<string, HTMLImageElement>();
   const pending = new Set<string>();
+  /** URLs that failed to load. Not retried until clear(). */
+  const failed = new Set<string>();
 
   return {
     get(src: string): HTMLImageElement | undefined {
@@ -65,8 +67,8 @@ function createImageCache(): ImageCache {
         return;
       }
 
-      // Already loading
-      if (pending.has(src)) {
+      // Already loading, or known to be broken
+      if (pending.has(src) || failed.has(src)) {
         return;
       }
 
@@ -80,6 +82,7 @@ function createImageCache(): ImageCache {
       };
       img.onerror = () => {
         pending.delete(src);
+        failed.add(src);
       };
       img.src = src;
     },
@@ -87,6 +90,7 @@ function createImageCache(): ImageCache {
     clear(): void {
       cache.clear();
       pending.clear();
+      failed.clear();
     },
   };
 }
@@ -190,15 +194,23 @@ function executeFillText(
     ctx.textAlign = 'left';
   }
 
+  // cmd.x is the left edge of a maxWidth-wide box (see FillTextCommand);
+  // canvas positions aligned text by its anchor point, so convert.
+  const hasBox = cmd.maxWidth > 0 && Number.isFinite(cmd.maxWidth);
+  const anchorX = !hasBox ? cmd.x
+    : cmd.align === 'right' ? cmd.x + cmd.maxWidth
+    : cmd.align === 'center' ? cmd.x + cmd.maxWidth / 2
+    : cmd.x;
+
   // Handle multi-line text: split on \n and advance y by lineHeight
   const lines = cmd.text.split('\n');
   let currentY: number = cmd.y;
 
   for (const line of lines) {
-    if (cmd.maxWidth > 0) {
-      ctx.fillText(line, cmd.x, currentY, cmd.maxWidth);
+    if (hasBox) {
+      ctx.fillText(line, anchorX, currentY, cmd.maxWidth);
     } else {
-      ctx.fillText(line, cmd.x, currentY);
+      ctx.fillText(line, anchorX, currentY);
     }
     currentY += cmd.lineHeight;
   }
@@ -221,9 +233,10 @@ function executeDrawImage(
     return;
   }
 
-  // Start async load; redraw when complete
-  imageCache.load(cmd.src, (img) => {
-    ctx.drawImage(img, cmd.x, cmd.y, cmd.width, cmd.height);
+  // Start async load and redraw the frame when it completes. Don't draw
+  // from the callback: by then the context's clip/transform state belongs
+  // to some other point in the frame (or no frame at all).
+  imageCache.load(cmd.src, () => {
     requestRedraw();
   });
 }
