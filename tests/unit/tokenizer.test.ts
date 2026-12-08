@@ -5,7 +5,7 @@
  */
 
 import { createTokenizer } from '../../src/parser/tokenizer/state-machine';
-import type { SpatialToken, TagOpenToken, TagCloseToken, TextToken, NewlineToken, EOFToken } from '../../src/types/tokens';
+import type { SpatialToken, TagOpenToken, TagCloseToken, TextToken } from '../../src/types/tokens';
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
@@ -28,18 +28,17 @@ describe('Tokenizer (state-machine)', () => {
     it('should tokenize simple text into a single TextToken', () => {
       const tokenizer = createTokenizer();
 
-      // In a streaming tokenizer, plain text stays in the accumulator
-      // until a delimiter (<, \n) or flush() forces emission.
+      // Committed text is emitted at the end of every feed() so streamed
+      // prose becomes visible immediately.
       const feedTokens = tokenizer.feed('Hello world');
-      expect(feedTokens).toHaveLength(0);
-
-      // flush() drains the accumulator and emits EOF
-      const flushed = tokenizer.flush();
-      expect(flushed.length).toBeGreaterThanOrEqual(2); // TextToken + EOFToken
-
-      const text = assertKind(flushed, 0, 'text');
+      expect(feedTokens).toHaveLength(1);
+      const text = assertKind(feedTokens, 0, 'text');
       expect(text.content).toBe('Hello world');
-      assertKind(flushed, flushed.length - 1, 'eof');
+
+      // flush() then only emits EOF
+      const flushed = tokenizer.flush();
+      expect(flushed).toHaveLength(1);
+      assertKind(flushed, 0, 'eof');
     });
 
     it('should tokenize an opening tag into a TagOpenToken', () => {
@@ -96,42 +95,26 @@ describe('Tokenizer (state-machine)', () => {
     it('should emit NewlineTokens for consecutive newlines', () => {
       const tokenizer = createTokenizer();
 
-      // Newlines trigger text flush for content before them,
-      // but trailing text ("World") stays buffered.
       const feedTokens = tokenizer.feed('Hello\n\nWorld');
 
-      // feed() emits: Text("Hello"), Newline(2)
-      // "World" stays in the accumulator
-      expect(feedTokens).toHaveLength(2);
+      // feed() emits: Text("Hello"), Newline(2), Text("World")
+      expect(feedTokens).toHaveLength(3);
       const t1 = assertKind(feedTokens, 0, 'text');
       expect(t1.content).toBe('Hello');
       const nl = assertKind(feedTokens, 1, 'newline');
       expect(nl.count).toBe(2);
-
-      // flush() drains "World" and emits EOF
-      const flushed = tokenizer.flush();
-      expect(flushed.length).toBeGreaterThanOrEqual(2);
-      const t2 = assertKind(flushed, 0, 'text');
+      const t2 = assertKind(feedTokens, 2, 'text');
       expect(t2.content).toBe('World');
-      assertKind(flushed, flushed.length - 1, 'eof');
     });
 
     it('should emit invalid (lowercase) tags as text', () => {
       const tokenizer = createTokenizer();
 
       // <foo> — `<` enters tag-start, `f` is lowercase → bails to text.
-      // The bailed text accumulates but stays in the buffer until a
-      // delimiter or flush() forces emission.
       const feedTokens = tokenizer.feed('<foo>');
-      expect(feedTokens).toHaveLength(0);
-
-      // flush() drains the accumulated text
-      const flushed = tokenizer.flush();
-      expect(flushed.length).toBeGreaterThanOrEqual(2); // TextToken + EOFToken
-
-      const text = assertKind(flushed, 0, 'text');
+      expect(feedTokens).toHaveLength(1);
+      const text = assertKind(feedTokens, 0, 'text');
       expect(text.content).toBe('<foo>');
-      assertKind(flushed, flushed.length - 1, 'eof');
     });
 
     it('should parse braced attributes like columns={3}', () => {
@@ -217,6 +200,83 @@ describe('Tokenizer (state-machine)', () => {
       const eofToken = flushed[flushed.length - 1];
       expect(eofToken).toBeDefined();
       expect(eofToken!.kind).toBe('eof');
+    });
+  });
+
+  describe('regressions', () => {
+    it('does not hang when a chunk ends with "/" inside a tag', () => {
+      const tk = createTokenizer();
+      expect(tk.feed('<Spacer /')).toHaveLength(0);
+      const tokens = tk.feed('>');
+      expect(assertKind(tokens, 0, 'tag-open').selfClosing).toBe(true);
+    });
+
+    it('does not hang when a chunk ends partway through </CodeBlock>', () => {
+      const tk = createTokenizer();
+      const first = tk.feed('<CodeBlock>x = 1</Code');
+      expect(first.map(t => t.kind)).toEqual(['tag-open', 'text']);
+      const second = tk.feed('Block>');
+      expect(assertKind(second, 0, 'tag-close').tag).toBe('CodeBlock');
+    });
+
+    it('parses a tag whose attributes span multiple lines', () => {
+      const tokens = createTokenizer().feed('<Slide\n  padding={48}\n  background="#fff">hi</Slide>');
+      const open = assertKind(tokens, 0, 'tag-open');
+      expect(open.tag).toBe('Slide');
+      expect(open.attributes.get('padding')).toBe('48');
+      expect(open.attributes.get('background')).toBe('#fff');
+      expect(assertKind(tokens, 1, 'text').content).toBe('hi');
+      assertKind(tokens, 2, 'tag-close');
+    });
+
+    it('supports single-quoted, bare and boolean attributes', () => {
+      const tokens = createTokenizer().feed("<DataTable columns='A|B' compact striped=true />");
+      const open = assertKind(tokens, 0, 'tag-open');
+      expect(open.attributes.get('columns')).toBe('A|B');
+      expect(open.attributes.get('compact')).toBe('true');
+      expect(open.attributes.get('striped')).toBe('true');
+      expect(open.selfClosing).toBe(true);
+    });
+
+    it('does not end a tag on /> or > inside a quoted value', () => {
+      const tokens = createTokenizer().feed('<MetricCard label="a/>b" value=\'x > y\' />');
+      expect(tokens).toHaveLength(1);
+      const open = assertKind(tokens, 0, 'tag-open');
+      expect(open.attributes.get('label')).toBe('a/>b');
+      expect(open.attributes.get('value')).toBe('x > y');
+    });
+
+    it('keeps nested braces in expression values intact', () => {
+      const tokens = createTokenizer().feed('<Chart data={[{"x":1},{"x":2}]} />');
+      const open = assertKind(tokens, 0, 'tag-open');
+      expect(open.attributes.get('data')).toBe('[{"x":1},{"x":2}]');
+    });
+
+    it('produces the same tokens however the input is chunked', () => {
+      const src = '<Slide\n padding={24}>\n<Heading level={2}>Title</Heading>\nSome <b> text\n<MetricCard label="a>b" value=\'1\' />\n</Slide >';
+      const whole = createTokenizer();
+      const expected = [...whole.feed(src), ...whole.flush()];
+      const normalize = (ts: ReturnType<typeof whole.feed>) => {
+        // Text may be split across tokens when chunked; merge adjacent text
+        const out: string[] = [];
+        for (const t of ts) {
+          const repr = t.kind === 'text' ? 'T:' + t.content
+            : t.kind === 'tag-open' ? 'O:' + t.tag + JSON.stringify([...t.attributes]) + t.selfClosing
+            : t.kind === 'tag-close' ? 'C:' + t.tag
+            : t.kind === 'newline' ? 'N' + t.count : 'EOF';
+          const last = out[out.length - 1];
+          if (repr.startsWith('T:') && last !== undefined && last.startsWith('T:')) out[out.length - 1] = last + repr.slice(2);
+          else out.push(repr);
+        }
+        return out;
+      };
+      for (const size of [1, 2, 3, 5, 7, 13]) {
+        const tk = createTokenizer();
+        const got: ReturnType<typeof tk.feed> = [];
+        for (let i = 0; i < src.length; i += size) got.push(...tk.feed(src.slice(i, i + size)));
+        got.push(...tk.flush());
+        expect(normalize(got)).toEqual(normalize(expected));
+      }
     });
   });
 });

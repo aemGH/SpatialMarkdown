@@ -62,9 +62,10 @@ declare global {
       }
     },
 
+    /** Called by the host when the response is complete. */
     flush() {
       if (pipeline !== null) {
-        pipeline.flush();
+        pipeline.end();
       }
     },
 

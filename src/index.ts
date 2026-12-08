@@ -26,7 +26,7 @@
  * const pipeline = createPipeline();
  * pipeline.onRender((commands, info) => { /* custom rendering *\/ });
  * pipeline.feed(markup);
- * pipeline.flush();
+ * pipeline.end(); // input complete
  * ```
  *
  * @module @spatial-markdown/engine
@@ -54,8 +54,8 @@ export type { SpatialPipeline, RenderOptions } from './pipeline';
 export * from './types/index';
 
 // ─── Config ──────────────────────────────────────────────────────────
-export { defaultConfig, mergeConfig } from './config';
-export type { EngineConfig } from './config';
+export { defaultConfig, mergeConfig, defaultImageSrcResolver } from './config';
+export type { EngineConfig, ImageSrcResolver } from './config';
 
 // ─── Theme Extraction ────────────────────────────────────────────────
 export { extractThemeFromURL, extractThemeFromHTML, mapExtractedTheme } from './theme/index';

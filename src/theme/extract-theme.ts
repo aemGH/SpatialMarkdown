@@ -6,16 +6,13 @@
  * just computed styles from HTML/CSS.
  *
  * Strategy:
- *   1. Fetch the HTML (via CORS proxy if direct fetch fails).
- *   2. Parse into a detached DOM document.
- *   3. Create a hidden <iframe> with the fetched document to get computed styles.
- *   4. Sample key elements (body, h1-h3, p, a, section, .card-like, button)
- *      and extract their computed color, font, spacing, border, and shadow values.
- *   5. Cluster and pick the mode/frequent values as the representative tokens.
+ *   1. Fetch the HTML (directly; proxies only if the caller opts in).
+ *   2. Fetch linked stylesheets and append them as <style> blocks.
+ *   3. Parse CSS declarations from <style> blocks and inline style attributes
+ *      (colors, fonts, spacing, borders, shadows).
+ *   4. Pick the most frequent values as the representative tokens.
  *
- * If the full iframe approach is not available (e.g., SSR or restricted
- * environments), extraction falls back to parsing CSS color declarations
- * from <style> and inline style attributes.
+ * Nothing is rendered: no iframe, no computed styles, no script execution.
  *
  * @module @spatial-markdown/engine/theme
  */
@@ -746,8 +743,8 @@ function extractFromHTML(html: string, url: string, ctx: CanvasRenderingContext2
 // ─── Public API ──────────────────────────────────────────────────────
 
 export interface ExtractionOptions {
-  /** CORS proxy URL template. {url} is replaced with the encoded target URL.
-   *  Defaults to https://api.allorigins.win/raw?url={url} */
+  /** Your own CORS proxy URL template, tried if a direct fetch fails.
+   *  {url} is replaced with the encoded target URL. */
   proxyUrl?: string;
   /** Whether to prefer CSS-only extraction over iframe (default: false) */
   preferCSS?: boolean;
@@ -760,7 +757,7 @@ export interface ExtractionOptions {
  *
  * Workflow:
  *   1. Try direct fetch
- *   2. On CORS failure, retry through a CORS proxy
+ *   2. On failure, retry through `proxyUrl` if you provided one
  *   3. Parse HTML and extract design tokens from inline styles,
  *      <style> blocks, and structural element patterns
  *   4. Return an `ExtractedTheme` suitable for mapping to ThemeConfig
@@ -787,105 +784,62 @@ export async function extractThemeFromURL(
     }
   }
 
-  // ── Fetch HTML with multiple fallback strategies ────────────────────
+  // ── Fetch HTML: direct first, then proxies the caller allowed ──────
 
-  // CORS proxy services — tried in order if direct fetch fails.
-  // codetabs is first because it's the most reliable for SSR sites.
-  // Each returns raw HTML. The {url} placeholder gets URL-encoded.
-  const CORS_PROXIES = [
-    'https://api.codetabs.com/v1/proxy?quest={url}',
-    'https://api.allorigins.win/raw?url={url}',
-  ];
+  // Only a proxy the caller runs themselves is ever used.
+  const proxies: string[] = options?.proxyUrl ? [options.proxyUrl] : [];
 
-  // Custom proxy from options takes priority
-  const customProxy = options?.proxyUrl;
-
-  let html: string | null = null;
-  let lastError: string = '';
+  /** Fetch `target` directly, then via each allowed proxy, until `accept` passes. */
+  async function fetchText(
+    target: string,
+    timeoutMs: number,
+    accept: (text: string) => boolean,
+  ): Promise<{ text: string | null; error: string }> {
+    let error = '';
+    const attempts = [target, ...proxies.map((t) => t.replace('{url}', encodeURIComponent(target)))];
+    for (let i = 0; i < attempts.length; i++) {
+      const via = i === 0 ? 'Direct fetch' : 'Proxy';
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(attempts[i]!, { signal: controller.signal });
+        if (!response.ok) {
+          error = `${via} returned HTTP ${response.status}`;
+          continue;
+        }
+        const text = await response.text();
+        if (accept(text)) return { text, error: '' };
+        error = `${via} returned an unexpected page`;
+      } catch (err: unknown) {
+        error = err instanceof Error ? err.message : `${via} failed`;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    return { text: null, error };
+  }
 
   /**
    * Validate that a fetched HTML string looks like real website HTML
-   * and not an error page from the proxy/CDN itself.
-   * Checks for minimum length and presence of actual content indicators.
+   * and not an error page from a proxy/CDN.
    */
-  function isValidHTML(text: string, targetUrl: string): boolean {
-    // Too short to be a real page
+  function isValidHTML(text: string): boolean {
     if (text.length < 200) return false;
-    // Cloudflare/proxy error pages
     if (text.includes('cloudflare') && text.includes('Error code')) return false;
-    // Must contain <html or <!DOCTYPE
     if (!text.includes('<html') && !text.includes('<!DOCTYPE') && !text.includes('<!doctype')) return false;
-    // Should have at least some CSS (inline or <style>) or <script> tags
-    // A totally empty shell is probably an error page
-    const hostname = new URL(targetUrl).hostname;
-    // If the HTML mentions the target domain, it's probably legit
-    if (text.includes(hostname)) return true;
-    // If it has <style> blocks or significant content, it's probably legit
-    if (text.includes('<style') || text.length > 5000) return true;
-    return false;
+    if (text.includes(new URL(url).hostname)) return true;
+    return text.includes('<style') || text.length > 5000;
   }
 
-  // Strategy 1: Direct fetch (works for same-origin or CORS-enabled sites)
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8_000);
-    const response = await fetch(url, {
-      mode: 'cors',
-      headers: { 'Accept': 'text/html' },
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    if (response.ok) {
-      const text = await response.text();
-      if (isValidHTML(text, url)) {
-        html = text;
-      } else {
-        lastError = 'Direct fetch returned invalid HTML';
-      }
-    } else {
-      lastError = `HTTP ${response.status}`;
-    }
-  } catch (err: unknown) {
-    lastError = err instanceof Error ? err.message : 'CORS blocked';
-  }
-
-  // Strategy 2: Try CORS proxies in order
+  const page = await fetchText(url, 15_000, isValidHTML);
+  const html = page.text;
   if (html === null) {
-    const proxies = customProxy ? [customProxy, ...CORS_PROXIES] : CORS_PROXIES;
-
-    for (const proxyTemplate of proxies) {
-      try {
-        const proxyUrl = proxyTemplate.replace('{url}', encodeURIComponent(url));
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 15_000);
-        const response = await fetch(proxyUrl, {
-          headers: { 'Accept': 'text/html' },
-          signal: controller.signal,
-        });
-        clearTimeout(timeout);
-
-        if (response.ok) {
-          const text = await response.text();
-          if (isValidHTML(text, url)) {
-            html = text;
-            break; // Success — stop trying proxies
-          } else {
-            lastError = `Proxy returned error page, not target HTML`;
-          }
-        } else {
-          lastError = `Proxy returned HTTP ${response.status}`;
-        }
-      } catch (err: unknown) {
-        lastError = err instanceof Error ? err.message : 'Proxy failed';
-        // Continue to next proxy
-      }
-    }
-  }
-
-  if (html === null) {
+    const hint = proxies.length === 0
+      ? 'The site may block cross-origin requests: pass `proxyUrl` (your own CORS proxy), '
+      : '';
     throw new Error(
-      `Could not fetch ${url}. Tried direct + ${CORS_PROXIES.length} proxies. Last error: ${lastError}. ` +
-      `Tip: Check the URL, or try copying the page source and using extractThemeFromHTML() instead.`,
+      `Could not fetch ${url} (${page.error}). ${hint}` +
+      `or copy the page source and use extractThemeFromHTML() instead.`,
     );
   }
 
@@ -901,45 +855,21 @@ export async function extractThemeFromURL(
     doc.head.prepend(baseTag);
 
     const links = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')) as HTMLLinkElement[];
-    
-    // Fetch external CSS via proxy
-    const cssPromises = links.map(async (link) => {
-      try {
-        const cssUrl = link.href;
-        if (!cssUrl || cssUrl.startsWith('data:')) return '';
-        
-        // Use codetabs proxy for CSS
-        const proxyUrl = 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(cssUrl);
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5_000);
-        const res = await fetch(proxyUrl, { signal: controller.signal });
-        clearTimeout(timeout);
-        
-        if (res.ok) {
-          const text = await res.text();
-          // Verify it's actually CSS, not an HTML error page
-          if (!text.includes('<html') && text.length > 10) {
-            return text;
-          }
-        }
-      } catch (err) {
-        // Ignore errors fetching individual stylesheets
-      }
-      return '';
-    });
 
-    const cssContents = await Promise.all(cssPromises);
-    
-    // Append fetched CSS as <style> blocks to the HTML string
-    let stylesToAppend = '';
+    // Fetch external CSS (direct, then allowed proxies)
+    const cssContents = await Promise.all(links.map(async (link) => {
+      const cssUrl = link.href;
+      if (!cssUrl || cssUrl.startsWith('data:')) return '';
+      const res = await fetchText(cssUrl, 5_000, (t) => !t.includes('<html') && t.length > 10);
+      return res.text ?? '';
+    }));
+
     for (const css of cssContents) {
-      if (css) {
-        stylesToAppend += `\n<style>\n${css}\n</style>\n`;
-      }
-    }
-    
-    if (stylesToAppend) {
-      combinedHtml += stylesToAppend;
+      if (css) combinedHtml += `
+<style>
+${css}
+</style>
+`;
     }
   } catch (err) {
     // If DOMParser fails (e.g. in Node without JSDOM), just proceed with raw HTML

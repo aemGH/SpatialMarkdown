@@ -25,7 +25,7 @@ A high-performance TypeScript layout engine that renders LLM streaming output as
 | Bridge | `src/bridge/` | WebSocket/SSE adapters, ring buffer, backpressure controller, Android JS Interface adapter |
 | Theme | `src/theme/` | Theme extraction from URLs/HTML, mapping to `ThemeConfig` |
 | App | `src/app/` | High-level convenience APIs: `mount()` (Level 0), `createApp()` (Level 1) |
-| Streams | `src/streams/` | LLM stream adapters (fromSSE, fromOpenAI, fromAnthropic, fromGemini) |
+| Streams | `src/streams/` | LLM stream adapters (fromSSE, fromOpenAI, fromAnthropic; opt-in fromGemini via `/streams/gemini`) |
 | Pipeline | `src/pipeline.ts` | Top-level orchestrator wiring all layers |
 
 **Pipeline**: `feed()` → Tokenizer → AST Builder → Transforms → Constraint Solver → Measurement → Geometry → Render Commands → Subscribers. Batched per `requestAnimationFrame`.
@@ -80,7 +80,7 @@ import { createPipeline } from '@spatial-markdown/engine';
 const pipeline = createPipeline();
 pipeline.onRender((commands, info) => { /* custom rendering */ });
 pipeline.feed(markup);
-pipeline.flush();
+pipeline.end();      // input complete (flush() only lays out)
 pipeline.destroy();
 ```
 

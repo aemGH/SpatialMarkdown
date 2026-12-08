@@ -366,7 +366,7 @@ function runFirehose(): void {
     }
 
     if (idx >= chunks.length) {
-      pipeline.flush();
+      pipeline.end();
       progressFill.style.width = '100%';
       progressFill.classList.add('complete');
       const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
@@ -405,7 +405,7 @@ function runResponsive(): void {
   // First, render the full document
   log('Rendering full document...', 'stream');
   pipeline!.feed(STRESS_DOCUMENT);
-  pipeline!.flush();
+  pipeline!.end();
   totalChars = STRESS_DOCUMENT.length;
   currentRawMarkup = STRESS_DOCUMENT;
 
@@ -498,7 +498,7 @@ function runIncremental(): void {
     }
 
     if (idx >= chunks.length) {
-      pipeline.flush();
+      pipeline.end();
       progressFill.style.width = '100%';
       progressFill.classList.add('complete');
       const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
@@ -565,7 +565,7 @@ function runStressTest(): void {
     }
 
     if (idx >= chunks.length) {
-      pipeline.flush();
+      pipeline.end();
       progressFill.style.width = '100%';
       progressFill.classList.add('complete');
       const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
@@ -716,7 +716,7 @@ btnTheme.onclick = () => {
       totalChars = content.length;
       currentRawMarkup = content;
       pipeline!.feed(content);
-      pipeline!.flush();
+      pipeline!.end();
     }
   }
 };

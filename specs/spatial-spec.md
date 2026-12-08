@@ -1119,8 +1119,9 @@ async function consumeLLMStream(llmStream) {
     pipeline.feed(chunk);
   }
   
-  // 5. Finalize the layout (force-closes any unclosed tags)
-  pipeline.flush();
+  // 5. Mark the input complete (force-closes any unclosed tags).
+  //    flush() only runs pending layout and is safe mid-stream.
+  pipeline.end();
 }
 ```
 

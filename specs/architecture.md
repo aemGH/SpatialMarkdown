@@ -238,7 +238,7 @@ src/
 │   ├── from-sse.ts            # Generic SSE → AsyncIterable<string>
 │   ├── from-openai.ts         # OpenAI delta extraction
 │   ├── from-anthropic.ts      # Anthropic delta extraction
-│   └── from-gemini.ts         # Gemini delta extraction
+│   └── from-gemini.ts         # Gemini delta extraction (opt-in: /streams/gemini)
 │
 └── pipeline.ts                # Top-level orchestrator: createPipeline()
 ```
@@ -297,7 +297,7 @@ The `src/streams/` module provides tree-shakeable adapters that convert LLM prov
 | `fromSSE(body, extractor)` | Any | Generic — user provides JSON extractor |
 | `fromOpenAI(body)` | OpenAI / Azure / Compatible | `choices[0].delta.content` |
 | `fromAnthropic(body)` | Anthropic Claude | `content_block_delta.delta.text` |
-| `fromGemini(body)` | Google Gemini | `candidates[0].content.parts[].text` |
+| `fromGemini(body)` (opt-in, `/streams/gemini`) | Google Gemini | `candidates[0].content.parts[].text` |
 
 ---
 

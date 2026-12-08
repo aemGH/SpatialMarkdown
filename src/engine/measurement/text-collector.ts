@@ -37,6 +37,11 @@ export interface TextMeasurementRequest {
   readonly maxWidth: Pixels;
   readonly lineHeight: Pixels;
   readonly whiteSpace: 'normal' | 'pre-wrap';
+  /**
+   * False while the node is still streaming (its text will change).
+   * Unstable text is kept out of the shared LRU cache. Defaults to true.
+   */
+  readonly stable?: boolean;
 }
 
 // ─── Constants ───────────────────────────────────────────────────────
@@ -116,6 +121,7 @@ function collectFromNode(
       if (text.trim() !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: node.props.font,
           maxWidth: measureWidth,
@@ -131,6 +137,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: resolveHeadingFont(node, theme),
           maxWidth: measureWidth,
@@ -142,13 +149,14 @@ function collectFromNode(
     }
 
     case 'code-block': {
-      const text = extractRawText(node.textBuffer);
+      const text = normalizeCodeBlockText(extractRawText(node.textBuffer));
       if (text !== '') {
         // Account for line number gutter (32px) when measuring code width
         const lineNumberGutter = node.props.showLineNumbers ? px(32) : px(0);
         const codeMaxWidth = px(Math.max(0, maxWidth - lineNumberGutter));
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: node.props.font,
           maxWidth: codeMaxWidth,
@@ -165,6 +173,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: node.props.font,
           maxWidth: measureWidth,
@@ -183,6 +192,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: theme.fonts.body,
           maxWidth: measureWidth,
@@ -201,6 +211,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: node.props.font,
           maxWidth,
@@ -217,6 +228,7 @@ function collectFromNode(
       if (text !== '') {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text,
           font: theme.fonts.caption,
           maxWidth,
@@ -253,6 +265,7 @@ function collectFromNode(
       if (syntheticText.length > 0) {
         out.push({
           nodeId: node.id,
+          stable: node.status === 'closed',
           text: syntheticText,
           font: METRIC_VALUE_FONT,
           maxWidth,
@@ -307,4 +320,34 @@ function extractText(buffer: TextBuffer): string {
 
 function extractRawText(buffer: TextBuffer): string {
   return buffer.raw;
+}
+
+/**
+ * Code as written inside a tag usually looks like
+ *
+ *     <CodeBlock language="ts">
+ *     const a = 1;
+ *         </CodeBlock>
+ *
+ * so the raw body starts with a line break and ends with an indentation-only
+ * line. Neither is code. Drop a whitespace-only first line and a
+ * whitespace-only last line; everything in between is kept verbatim
+ * (including blank lines and indentation).
+ *
+ * Streaming-safe: a trailing empty line that is still being typed is simply
+ * not shown until it has content.
+ */
+export function normalizeCodeBlockText(raw: string): string {
+  let text = raw;
+  const firstBreak = text.indexOf('\n');
+  if (firstBreak !== -1 && text.slice(0, firstBreak).trim() === '') {
+    text = text.slice(firstBreak + 1);
+  }
+  const lastBreak = text.lastIndexOf('\n');
+  if (lastBreak !== -1 && text.slice(lastBreak + 1).trim() === '') {
+    text = text.slice(0, lastBreak);
+  } else if (lastBreak === -1 && text.trim() === '') {
+    text = '';
+  }
+  return text.replace(/\r$/, '');
 }

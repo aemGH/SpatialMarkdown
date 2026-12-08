@@ -41,7 +41,7 @@ pipeline.resize(411, 914);
 let commands: any[] = [];
 pipeline.onRender((c) => { commands = [...c]; });
 pipeline.feed(markdown);
-pipeline.flush();
+pipeline.end();
 pipeline.destroy();
 
 const outDir = path.join(__dirname, 'snapshots', 'node-canvas');

@@ -20,4 +20,6 @@
 export { fromSSE } from './from-sse';
 export { fromOpenAI } from './from-openai';
 export { fromAnthropic } from './from-anthropic';
-export { fromGemini } from './from-gemini';
+
+// Gemini is opt-in and not re-exported here:
+//   import { fromGemini } from '@spatial-markdown/engine/streams/gemini';

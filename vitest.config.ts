@@ -28,6 +28,12 @@ export default defineConfig({
     },
 
     environment: 'jsdom',
+
+    // node-canvas (native) loads on first use in each test file. Alone that
+    // takes ~1s, but with every file starting in parallel it regularly takes
+    // 6-9s, which made whichever test ran first in a file time out at the
+    // 5s default.
+    testTimeout: 30_000,
     globals: true,
 
     typecheck: {
